@@ -3,18 +3,211 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>出货记录查询</title>
+  <title>出入库记录查询</title>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <style>
     * { box-sizing: border-box; }
-    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; max-width: 720px; margin: 20px auto; padding: 20px; background: #f4f6f8; color: #1a1a1a; }
-    .top-bar { display: flex; flex-direction: column; gap: 12px; margin-bottom: 16px; }
-    .back-btn { align-self: flex-start; padding: 8px 14px; background: #111827; color: #fff; text-decoration: none; border-radius: 8px; font-size: 14px; }
-    .top-logo { display: block; margin: 4px auto 0; max-height: 84px; max-width: 82%; width: auto; height: auto; object-fit: contain; }
-    .toolbar { display: flex; gap: 10px; margin-bottom: 16px; flex-wrap: wrap; }
-    input, select { flex: 1; min-width: 160px; padding: 10px 12px; border: 1px solid #ccc; border-radius: 8px; background: #fff; font-size: 15px; }
-    .card { background: #fff; border-radius: 10px; padding: 14px 16px; margin-bottom: 12px; border-left: 5px solid #0070f3; box-shadow: 0 2px 8px rgba(0,0,0,0.05); }
-    .meta { font-size: 12px; color: #666; margin-top: 6px; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      max-width: 760px;
+      margin: 20px auto;
+      padding: 20px;
+      background-color: #f4f6f8;
+      color: #1a1a1a;
+    }
+    .top-bar {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      margin-bottom: 14px;
+    }
+    .back-btn {
+      align-self: flex-start;
+      display: inline-flex;
+      align-items: center;
+      padding: 8px 14px;
+      background: #111827;
+      color: #fff;
+      text-decoration: none;
+      border-radius: 8px;
+      font-size: 14px;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.15);
+    }
+    .top-logo {
+      display: block;
+      margin: 4px auto 0;
+      max-height: 92px;
+      max-width: 86%;
+      width: auto;
+      height: auto;
+      object-fit: contain;
+    }
+
+    #login-screen {
+      max-width: 360px;
+      margin: 36px auto 80px;
+      background: #fff;
+      padding: 30px;
+      border-radius: 12px;
+      box-shadow: 0 4px 16px rgba(0,0,0,0.08);
+      text-align: center;
+    }
+    #login-screen h2 { margin-top: 0; margin-bottom: 10px; }
+    #login-screen p { color: #666; font-size: 14px; margin-bottom: 20px; }
+    #pin-input {
+      width: 100%;
+      padding: 12px;
+      font-size: 18px;
+      text-align: center;
+      letter-spacing: 4px;
+      border: 1px solid #ccc;
+      border-radius: 8px;
+      margin-bottom: 15px;
+      outline: none;
+    }
+    #pin-input:focus { border-color: #0070f3; }
+    #login-btn {
+      width: 100%;
+      padding: 12px;
+      background: #111827;
+      color: #fff;
+      border: none;
+      border-radius: 8px;
+      font-size: 16px;
+      font-weight: bold;
+      cursor: pointer;
+    }
+    #login-error {
+      color: #ff4d4f;
+      font-size: 14px;
+      margin-top: 10px;
+      display: none;
+    }
+
+    #logs-panel { display: none; }
+    .header-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+      margin-bottom: 14px;
+    }
+    h2 {
+      margin: 0;
+      font-size: 22px;
+    }
+    .lock-btn {
+      padding: 8px 14px;
+      background: #4b5563;
+      color: #fff;
+      border: none;
+      border-radius: 8px;
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .tabs {
+      display: flex;
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+    .tab-btn {
+      flex: 1;
+      padding: 11px 14px;
+      border: 1px solid #d1d5db;
+      border-radius: 8px;
+      background: #fff;
+      color: #374151;
+      font-size: 15px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .tab-btn.active.outbound {
+      background: #0070f3;
+      border-color: #0070f3;
+      color: #fff;
+    }
+    .tab-btn.active.inbound {
+      background: #27c93f;
+      border-color: #27c93f;
+      color: #fff;
+    }
+    .panel {
+      background: #fff;
+      border-radius: 12px;
+      padding: 14px;
+      margin-bottom: 16px;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.05);
+    }
+    .filters {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+      gap: 10px;
+      margin-bottom: 10px;
+    }
+    input[type="text"], input[type="date"] {
+      width: 100%;
+      padding: 10px 12px;
+      border: 1px solid #ccc;
+      border-radius: 8px;
+      font-size: 14px;
+      background: #f9fafb;
+    }
+    .actions {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .btn {
+      padding: 10px 14px;
+      border: none;
+      border-radius: 8px;
+      font-size: 14px;
+      font-weight: 700;
+      cursor: pointer;
+      color: #fff;
+    }
+    .btn-primary { background: #111827; }
+    .btn-export { background: #0f766e; }
+    .btn-clear { background: #6b7280; }
+    .summary {
+      font-size: 13px;
+      color: #4b5563;
+      margin-bottom: 12px;
+    }
+    .card {
+      background: #fff;
+      border-radius: 10px;
+      padding: 14px 16px;
+      margin-bottom: 12px;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.05);
+      border-left: 5px solid #0070f3;
+    }
+    .card.inbound { border-left-color: #27c93f; }
+    .card-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-bottom: 6px;
+    }
+    .qty {
+      font-size: 16px;
+      font-weight: 800;
+    }
+    .qty.outbound { color: #0070f3; }
+    .qty.inbound { color: #15803d; }
+    .detail { font-size: 14px; color: #374151; line-height: 1.5; }
+    .meta { font-size: 12px; color: #6b7280; margin-top: 6px; }
+    .empty {
+      background: #fff;
+      border-radius: 10px;
+      padding: 32px 16px;
+      text-align: center;
+      color: #6b7280;
+    }
   </style>
 </head>
 <body>
@@ -23,63 +216,216 @@
     <img src="./logo.png" alt="Logo" class="top-logo">
   </div>
 
-  <h2 style="text-align:center;margin:6px 0 18px;">📋 出货记录</h2>
-
-  <div class="toolbar">
-    <input id="search-input" type="text" placeholder="搜产品名 / 编码 / 公司..." oninput="renderLogs()">
-    <button onclick="loadLogs()" style="padding:10px 16px;border:none;border-radius:8px;background:#0070f3;color:#fff;font-weight:700;cursor:pointer;">刷新</button>
+  <div id="login-screen">
+    <h2>🔒 出入库记录验证</h2>
+    <p>请输入管理员密码以查看记录</p>
+    <input type="password" id="pin-input" placeholder="输入密码" onkeypress="if(event.key==='Enter') checkPin()">
+    <button id="login-btn" onclick="checkPin()">解锁进入</button>
+    <div id="login-error">❌ 密码错误，请重试</div>
   </div>
 
-  <div id="logs-list">加载中...</div>
+  <div id="logs-panel">
+    <div class="header-row">
+      <h2 id="page-title">📋 出货记录查询</h2>
+      <button class="lock-btn" onclick="lockLogs()">🔒 锁定退出</button>
+    </div>
+
+    <div class="tabs">
+      <button id="tab-outbound" class="tab-btn outbound active" onclick="switchTab('outbound')">📤 出货记录</button>
+      <button id="tab-inbound" class="tab-btn inbound" onclick="switchTab('inbound')">📥 进货记录</button>
+    </div>
+
+    <div class="panel">
+      <div class="filters">
+        <input id="search-input" type="text" placeholder="搜索产品名 / 编码 / 公司或供应商" oninput="renderLogs()">
+        <input id="start-date" type="date" onchange="renderLogs()" title="开始日期">
+        <input id="end-date" type="date" onchange="renderLogs()" title="结束日期">
+      </div>
+      <div class="actions">
+        <button class="btn btn-primary" onclick="loadLogs()">🔄 刷新记录</button>
+        <button class="btn btn-export" onclick="exportCSV()">⬇️ 导出 CSV</button>
+        <button class="btn btn-clear" onclick="clearFilters()">清空筛选</button>
+      </div>
+    </div>
+
+    <div id="summary-bar" class="summary">正在加载...</div>
+    <div id="logs-list">加载中...</div>
+  </div>
 
   <script>
+    const LOGS_PASSWORD = "143122";
     const SUPABASE_URL = "https://zssqrmexciyodxczswcv.supabase.co";
     const SUPABASE_ANON_KEY = "sb_publishable_q8CFfpUt_SzMqILbtd-AVg_8HWPNIoW";
     const _supabase = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
+    let currentTab = 'outbound';
     let allLogs = [];
+    let filteredLogs = [];
+
+    if (sessionStorage.getItem('logs_unlocked') === 'true') {
+      showLogsPanel();
+    }
+
+    function checkPin() {
+      const input = document.getElementById('pin-input').value.trim();
+      const errEl = document.getElementById('login-error');
+
+      if (input === LOGS_PASSWORD) {
+        sessionStorage.setItem('logs_unlocked', 'true');
+        errEl.style.display = 'none';
+        showLogsPanel();
+      } else {
+        errEl.style.display = 'block';
+        document.getElementById('pin-input').value = '';
+      }
+    }
+
+    function showLogsPanel() {
+      document.getElementById('login-screen').style.display = 'none';
+      document.getElementById('logs-panel').style.display = 'block';
+      loadLogs();
+    }
+
+    function lockLogs() {
+      sessionStorage.removeItem('logs_unlocked');
+      document.getElementById('pin-input').value = '';
+      document.getElementById('logs-panel').style.display = 'none';
+      document.getElementById('login-screen').style.display = 'block';
+    }
+
+    function switchTab(tab) {
+      currentTab = tab;
+      document.getElementById('tab-outbound').classList.toggle('active', tab === 'outbound');
+      document.getElementById('tab-inbound').classList.toggle('active', tab === 'inbound');
+      document.getElementById('page-title').innerText = tab === 'outbound' ? '📋 出货记录查询' : '📋 进货记录查询';
+      loadLogs();
+    }
+
+    function clearFilters() {
+      document.getElementById('search-input').value = '';
+      document.getElementById('start-date').value = '';
+      document.getElementById('end-date').value = '';
+      renderLogs();
+    }
+
+    function getPartnerName(row) {
+      return currentTab === 'outbound'
+        ? (row.company_name || row.company_or_supplier || '-')
+        : (row.supplier_name || row.company_or_supplier || '-');
+    }
 
     async function loadLogs() {
-      const el = document.getElementById('logs-list');
+      const tableName = currentTab === 'outbound' ? 'outbound_logs' : 'inbound_logs';
+      const listEl = document.getElementById('logs-list');
+      const summaryEl = document.getElementById('summary-bar');
+      summaryEl.innerText = '正在从数据库读取...';
+
       const { data, error } = await _supabase
-        .from('outbound_logs')
+        .from(tableName)
         .select('*')
         .order('created_at', { ascending: false })
-        .limit(100);
+        .limit(500);
 
       if (error) {
-        el.innerHTML = `<div class="card">❌ 读取失败：${error.message}</div>`;
+        summaryEl.innerText = '读取失败';
+        listEl.innerHTML = `<div class="empty">❌ 读取 ${tableName} 失败：${error.message}<br>请确认 Supabase RLS 已允许匿名 SELECT。</div>`;
         return;
       }
+
       allLogs = data || [];
       renderLogs();
     }
 
     function renderLogs() {
       const kw = document.getElementById('search-input').value.trim().toLowerCase();
-      const el = document.getElementById('logs-list');
-      const rows = allLogs.filter(r =>
-        !kw ||
-        String(r.company_name || '').toLowerCase().includes(kw) ||
-        String(r.item_name || '').toLowerCase().includes(kw) ||
-        String(r.item_code || '').toLowerCase().includes(kw)
-      );
+      const startDate = document.getElementById('start-date').value;
+      const endDate = document.getElementById('end-date').value;
 
-      if (!rows.length) {
-        el.innerHTML = `<div class="card">暂无匹配的出货记录</div>`;
+      filteredLogs = allLogs.filter(row => {
+        const partner = getPartnerName(row).toLowerCase();
+        const itemName = String(row.item_name || '').toLowerCase();
+        const itemCode = String(row.item_code || '').toLowerCase();
+
+        const matchKw = !kw || partner.includes(kw) || itemName.includes(kw) || itemCode.includes(kw);
+
+        let matchDate = true;
+        if (row.created_at && (startDate || endDate)) {
+          const rowDate = new Date(row.created_at);
+          if (startDate) {
+            const s = new Date(startDate + 'T00:00:00');
+            if (rowDate < s) matchDate = false;
+          }
+          if (endDate) {
+            const e = new Date(endDate + 'T23:59:59');
+            if (rowDate > e) matchDate = false;
+          }
+        }
+        return matchKw && matchDate;
+      });
+
+      const totalQty = filteredLogs.reduce((sum, r) => sum + (parseInt(r.quantity, 10) || 0), 0);
+      const label = currentTab === 'outbound' ? '出库' : '进货';
+      document.getElementById('summary-bar').innerText =
+        `共 ${filteredLogs.length} 条${label}记录（最多显示最新 500 条） · 合计数量：${totalQty} 件`;
+
+      const listEl = document.getElementById('logs-list');
+      if (!filteredLogs.length) {
+        listEl.innerHTML = `<div class="empty">暂无符合条件的${label}记录</div>`;
         return;
       }
 
-      el.innerHTML = rows.map(r => `
-        <div class="card">
-          <div><strong>${r.item_name || '-'}</strong> (${r.item_code || '-'}) · <strong>-${r.quantity} 件</strong></div>
-          <div>提货公司：${r.company_name || '-'}</div>
-          <div class="meta">${r.created_at ? new Date(r.created_at).toLocaleString('zh-CN') : ''}</div>
-        </div>
-      `).join('');
+      listEl.innerHTML = filteredLogs.map(row => {
+        const partnerLabel = currentTab === 'outbound' ? '提货公司' : '供应商';
+        const partnerVal = getPartnerName(row);
+        const qtyPrefix = currentTab === 'outbound' ? '-' : '+';
+        const timeText = row.created_at ? new Date(row.created_at).toLocaleString('zh-CN') : '无时间记录';
+
+        return `
+          <div class="card ${currentTab}">
+            <div class="card-top">
+              <strong>${row.item_name || '-'} (${row.item_code || '-'})</strong>
+              <span class="qty ${currentTab}">${qtyPrefix}${row.quantity || 0} 件</span>
+            </div>
+            <div class="detail">${partnerLabel}：${partnerVal}</div>
+            <div class="meta">单号 #${row.id ?? '-'} · ${timeText}</div>
+          </div>
+        `;
+      }).join('');
     }
 
-    loadLogs();
+    function exportCSV() {
+      if (!filteredLogs.length) {
+        alert('当前没有可导出的记录！');
+        return;
+      }
+
+      const partnerCol = currentTab === 'outbound' ? '提货公司' : '供应商';
+      const headers = ['单号', '类型', '产品名称', '产品编码', partnerCol, '数量', '时间'];
+      const typeLabel = currentTab === 'outbound' ? '出库' : '进货';
+
+      const rows = filteredLogs.map(r => [
+        r.id ?? '',
+        typeLabel,
+        r.item_name ?? '',
+        r.item_code ?? '',
+        getPartnerName(r),
+        r.quantity ?? 0,
+        r.created_at ? new Date(r.created_at).toLocaleString('zh-CN') : ''
+      ]);
+
+      const csvContent = '\uFEFF' + [headers, ...rows]
+        .map(line => line.map(v => `"${String(v).replace(/"/g, '""')}"`).join(','))
+        .join('\n');
+
+      const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      const dateTag = new Date().toISOString().slice(0, 10);
+      a.href = url;
+      a.download = `${currentTab}_logs_${dateTag}.csv`;
+      a.click();
+      URL.revokeObjectURL(url);
+    }
   </script>
 </body>
 </html>
