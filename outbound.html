@@ -48,6 +48,7 @@
 
     // 🔴【核心：防连发/重复触发表锁】
     let isProcessing = false;
+    let nativeListenerAttached = false;
 
     // 1. 自动加载 Companies 表
     window.addEventListener('DOMContentLoaded', async () => {
@@ -73,7 +74,34 @@
       }
     });
 
-    // 2. 点击“开启 NFC”
+    // 辅助函数：从原生 Capacitor NFC 插件事件中解析文本 tagCode
+    function parseNativeTagCode(event) {
+      try {
+        const records = event?.tag?.ndefMessage || event?.message?.records || event?.records || [];
+        for (const rec of records) {
+          if (rec.payload && Array.isArray(rec.payload)) {
+            const bytes = new Uint8Array(rec.payload);
+            // NDEF Text Record 的第一个字节是状态字节（低6位为语言码长度）
+            if (rec.tnf === 1 && rec.type && rec.type[0] === 0x54) {
+              const langLen = bytes[0] & 0x3f;
+              return new TextDecoder('utf-8').decode(bytes.slice(1 + langLen)).trim();
+            }
+            return new TextDecoder('utf-8').decode(bytes).trim();
+          }
+          if (typeof rec.text === 'string' && rec.text.trim()) {
+            return rec.text.trim();
+          }
+        }
+        // 如果插件直接返回了字符串或 UID，作为兜底
+        if (typeof event?.data === 'string') return event.data.trim();
+        if (typeof event?.tag?.id === 'string') return event.tag.id.trim();
+      } catch (e) {
+        console.error("解析原生 NFC 数据失败:", e);
+      }
+      return "";
+    }
+
+    // 2. 点击“开启 NFC” —— 自动分流 App 原生插件 / Chrome 网页
     document.getElementById('start-nfc-btn').addEventListener('click', async () => {
       const company = document.getElementById('company-select').value;
       const qty = document.getElementById('qty-input').value;
@@ -82,6 +110,56 @@
       if (!company) { alert("请先选择提货公司！"); return; }
       if (!qty || qty <= 0) { alert("请输入正确的出货数量！"); return; }
 
+      // 判断是否运行在 Capacitor 原生安卓 App 中
+      const cap = window.Capacitor;
+      const isNative = Boolean(cap && typeof cap.isNativePlatform === 'function' && cap.isNativePlatform());
+
+      if (isNative) {
+        const nfcPlugin = (cap.Plugins && (cap.Plugins.CapacitorNfc || cap.Plugins.Nfc)) || window.CapacitorNfc;
+
+        if (!nfcPlugin) {
+          alert("❌ App 内未检测到原生 NFC 插件！请确认已执行 npx cap sync android 并重新 Build APK。");
+          return;
+        }
+
+        try {
+          if (!nativeListenerAttached && typeof nfcPlugin.addListener === 'function') {
+            nfcPlugin.addListener('nfcEvent', async (event) => {
+              if (isProcessing) {
+                console.log("正在处理中，忽略重复感应");
+                return;
+              }
+              const tagCode = parseNativeTagCode(event);
+              if (!tagCode) {
+                alert("⚠️ 贴纸内容为空，或无法解析为文本！");
+                return;
+              }
+
+              isProcessing = true;
+              try {
+                const currentCompany = document.getElementById('company-select').value;
+                const currentQty = document.getElementById('qty-input').value;
+                await processOutbound(tagCode, currentQty, currentCompany);
+              } finally {
+                isProcessing = false;
+              }
+            });
+            nativeListenerAttached = true;
+          }
+
+          if (typeof nfcPlugin.startScanning === 'function') {
+            await nfcPlugin.startScanning();
+          }
+
+          statusBox.innerText = "📡 [App 原生模式] NFC 正在监听中，请将手机背面贴近芯片...";
+          alert("📡 NFC 感应已开启！请把手机背面贴近芯片...");
+        } catch (err) {
+          alert("开启原生 NFC 失败: " + (err?.message || err));
+        }
+        return;
+      }
+
+      // ===== 浏览器环境（如安卓 Chrome）：保留原来的 Web NFC =====
       if (!('NDEFReader' in window)) {
         alert("当前浏览器不支持 Web NFC，请确保使用安卓 Chrome 浏览器！");
         return;
