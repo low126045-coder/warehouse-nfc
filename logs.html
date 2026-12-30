@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>出货记录查询</title>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <style>
+    * { box-sizing: border-box; }
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; max-width: 720px; margin: 20px auto; padding: 20px; background: #f4f6f8; color: #1a1a1a; }
+    .top-bar { display: flex; flex-direction: column; gap: 12px; margin-bottom: 16px; }
+    .back-btn { align-self: flex-start; padding: 8px 14px; background: #111827; color: #fff; text-decoration: none; border-radius: 8px; font-size: 14px; }
+    .top-logo { display: block; margin: 4px auto 0; max-height: 84px; max-width: 82%; width: auto; height: auto; object-fit: contain; }
+    .toolbar { display: flex; gap: 10px; margin-bottom: 16px; flex-wrap: wrap; }
+    input, select { flex: 1; min-width: 160px; padding: 10px 12px; border: 1px solid #ccc; border-radius: 8px; background: #fff; font-size: 15px; }
+    .card { background: #fff; border-radius: 10px; padding: 14px 16px; margin-bottom: 12px; border-left: 5px solid #0070f3; box-shadow: 0 2px 8px rgba(0,0,0,0.05); }
+    .meta { font-size: 12px; color: #666; margin-top: 6px; }
+  </style>
+</head>
+<body>
+  <div class="top-bar">
+    <a href="./index.html" class="back-btn">← 返回主页</a>
+    <img src="./logo.png" alt="Logo" class="top-logo">
+  </div>
+
+  <h2 style="text-align:center;margin:6px 0 18px;">📋 出货记录</h2>
+
+  <div class="toolbar">
+    <input id="search-input" type="text" placeholder="搜产品名 / 编码 / 公司..." oninput="renderLogs()">
+    <button onclick="loadLogs()" style="padding:10px 16px;border:none;border-radius:8px;background:#0070f3;color:#fff;font-weight:700;cursor:pointer;">刷新</button>
+  </div>
+
+  <div id="logs-list">加载中...</div>
+
+  <script>
+    const SUPABASE_URL = "https://zssqrmexciyodxczswcv.supabase.co";
+    const SUPABASE_ANON_KEY = "sb_publishable_q8CFfpUt_SzMqILbtd-AVg_8HWPNIoW";
+    const _supabase = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+    let allLogs = [];
+
+    async function loadLogs() {
+      const el = document.getElementById('logs-list');
+      const { data, error } = await _supabase
+        .from('outbound_logs')
+        .select('*')
+        .order('created_at', { ascending: false })
+        .limit(100);
+
+      if (error) {
+        el.innerHTML = `<div class="card">❌ 读取失败：${error.message}</div>`;
+        return;
+      }
+      allLogs = data || [];
+      renderLogs();
+    }
+
+    function renderLogs() {
+      const kw = document.getElementById('search-input').value.trim().toLowerCase();
+      const el = document.getElementById('logs-list');
+      const rows = allLogs.filter(r =>
+        !kw ||
+        String(r.company_name || '').toLowerCase().includes(kw) ||
+        String(r.item_name || '').toLowerCase().includes(kw) ||
+        String(r.item_code || '').toLowerCase().includes(kw)
+      );
+
+      if (!rows.length) {
+        el.innerHTML = `<div class="card">暂无匹配的出货记录</div>`;
+        return;
+      }
+
+      el.innerHTML = rows.map(r => `
+        <div class="card">
+          <div><strong>${r.item_name || '-'}</strong> (${r.item_code || '-'}) · <strong>-${r.quantity} 件</strong></div>
+          <div>提货公司：${r.company_name || '-'}</div>
+          <div class="meta">${r.created_at ? new Date(r.created_at).toLocaleString('zh-CN') : ''}</div>
+        </div>
+      `).join('');
+    }
+
+    loadLogs();
+  </script>
+</body>
+</html>
