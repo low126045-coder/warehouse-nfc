@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>仓库 NFC 智能进货系统</title>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <style>
+    * { box-sizing: border-box; }
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; max-width: 480px; margin: 20px auto; padding: 20px; border: 1px solid #e1e4e8; border-radius: 12px; box-shadow: 0 4px 12px rgba(0,0,0,0.05); background-color: #fff; }
+    h2 { text-align: center; color: #1a1a1a; margin-top: 10px; margin-bottom: 25px; }
+    .form-group { margin-bottom: 20px; }
+    label { display: block; margin-bottom: 8px; font-weight: 600; color: #333; }
+    input { width: 100%; padding: 12px; font-size: 16px; border: 1px solid #ccc; border-radius: 8px; outline: none; background-color: #f9f9f9; }
+    input:focus { border-color: #27c93f; background-color: #fff; }
+    button { width: 100%; padding: 14px; font-size: 18px; font-weight: bold; color: white; background-color: #27c93f; border: none; border-radius: 8px; cursor: pointer; transition: background 0.2s; margin-top: 10px; }
+    button:active { background-color: #1f9d31; }
+    .status { margin-top: 20px; padding: 12px; background: #f0fdf4; border-left: 4px solid #27c93f; border-radius: 4px; font-size: 14px; color: #444; }
+    .nav-link { display: block; text-align: center; margin-top: 15px; color: #666; text-decoration: none; font-size: 14px; }
+  </style>
+</head>
+<body>
+
+  <h2>📥 仓库 NFC 进货申请 (v1.1 审核版)</h2>
+
+  <div class="form-group">
+    <label for="supplier-input">供应商 / 来源（选填）：</label>
+    <input type="text" id="supplier-input" placeholder="例如：厂家 A / 进口采购">
+  </div>
+
+  <div class="form-group">
+    <label for="qty-input">进货数量：</label>
+    <input type="number" id="qty-input" value="1" min="1">
+  </div>
+
+  <button id="start-nfc-btn">📥 开启 NFC 感应提交申请</button>
+
+  <div class="status" id="status-box">系统就绪，请输入数量后开启 NFC。</div>
+
+  <!-- 若放在同一 Vercel 根目录，./index.html 可返回三合一总入口；若分开部署可改成完整网址 -->
+  <a href="./index.html" class="nav-link">➔ 返回总入口 / 切换系统</a>
+
+  <script>
+    const SUPABASE_URL = "https://zssqrmexciyodxczswcv.supabase.co";
+    const SUPABASE_ANON_KEY = "sb_publishable_q8CFfpUt_SzMqILbtd-AVg_8HWPNIoW";
+
+    const _supabase = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+    let isProcessing = false;
+    let nativeListenerAttached = false;
+
+    function parseNativeTagCode(event) {
+      try {
+        const records = event?.tag?.ndefMessage || event?.message?.records || event?.records || [];
+        for (const rec of records) {
+          if (rec.payload && Array.isArray(rec.payload)) {
+            const bytes = new Uint8Array(rec.payload);
+            if (rec.tnf === 1 && rec.type && rec.type[0] === 0x54) {
+              const langLen = bytes[0] & 0x3f;
+              return new TextDecoder('utf-8').decode(bytes.slice(1 + langLen)).trim();
+            }
+            return new TextDecoder('utf-8').decode(bytes).trim();
+          }
+          if (typeof rec.text === 'string' && rec.text.trim()) {
+            return rec.text.trim();
+          }
+        }
+        if (typeof event?.data === 'string') return event.data.trim();
+        if (typeof event?.tag?.id === 'string') return event.tag.id.trim();
+      } catch (e) {
+        console.error("解析原生 NFC 数据失败:", e);
+      }
+      return "";
+    }
+
+    // 点击开启 NFC 感应 —— 自动分流 App 原生插件 / Chrome Web NFC
+    document.getElementById('start-nfc-btn').addEventListener('click', async () => {
+      const supplier = document.getElementById('supplier-input').value.trim() || "默认供应商";
+      const qty = document.getElementById('qty-input').value;
+      const statusBox = document.getElementById('status-box');
+
+      if (!qty || qty <= 0) { alert("请输入正确的进货数量！"); return; }
+
+      const cap = window.Capacitor;
+      const isNative = Boolean(cap && typeof cap.isNativePlatform === 'function' && cap.isNativePlatform());
+
+      if (isNative) {
+        const nfcPlugin = (cap.Plugins && (cap.Plugins.CapacitorNfc || cap.Plugins.Nfc)) || window.CapacitorNfc;
+        if (!nfcPlugin) {
+          alert("❌ App 内未检测到原生 NFC 插件！请确认已执行 npx cap sync android 并重新 Build APK。");
+          return;
+        }
+
+        try {
+          if (!nativeListenerAttached && typeof nfcPlugin.addListener === 'function') {
+            nfcPlugin.addListener('nfcEvent', async (event) => {
+              if (isProcessing) return;
+              const tagCode = parseNativeTagCode(event);
+              if (!tagCode) {
+                alert("⚠️ 贴纸内容为空，或无法解析为文本！");
+                return;
+              }
+              isProcessing = true;
+              try {
+                const curSupplier = document.getElementById('supplier-input').value.trim() || "默认供应商";
+                const curQty = document.getElementById('qty-input').value;
+                await processInbound(tagCode, curQty, curSupplier);
+              } finally {
+                isProcessing = false;
+              }
+            });
+            nativeListenerAttached = true;
+          }
+
+          if (typeof nfcPlugin.startScanning === 'function') {
+            await nfcPlugin.startScanning();
+          }
+
+          statusBox.innerText = "📡 [App 原生模式] NFC 正在监听中，请将手机背面贴近芯片...";
+          alert("📡 NFC 进货感应已开启！请把手机背面贴近芯片...");
+        } catch (err) {
+          alert("开启原生 NFC 失败: " + (err?.message || err));
+        }
+        return;
+      }
+
+      if (!('NDEFReader' in window)) {
+        alert("当前浏览器不支持 Web NFC，请使用安卓 Chrome 浏览器！");
+        return;
+      }
+
+      try {
+        const ndef = new NDEFReader();
+        await ndef.scan();
+        statusBox.innerText = "📡 NFC 正在监听中，请将手机背面贴近芯片...";
+        alert("📡 NFC 进货感应已开启！请把手机背面贴近芯片...");
+
+        ndef.addEventListener("reading", async ({ message }) => {
+          if (isProcessing) return;
+
+          let tagCode = "";
+          for (const record of message.records) {
+            if (record.recordType === "text") {
+              const textDecoder = new TextDecoder(record.encoding || "utf-8");
+              tagCode = textDecoder.decode(record.data);
+            }
+          }
+          if (!tagCode && message.records.length > 0) {
+            tagCode = new TextDecoder().decode(message.records[0].data);
+          }
+
+          tagCode = tagCode.trim();
+          if (!tagCode) {
+            alert("⚠️ 贴纸内容为空，或不是 Text 格式！");
+            return;
+          }
+
+          isProcessing = true;
+          try {
+            await processInbound(tagCode, qty, supplier);
+          } finally {
+            isProcessing = false;
+          }
+        });
+
+      } catch (err) {
+        alert("开启 NFC 失败: " + err.message);
+      }
+    });
+
+    // 核心进货申请（保留查货与二次确认；改为写入 pending_requests）
+    async function processInbound(tagCode, qty, supplier) {
+      try {
+        const { data: items, error: fetchError } = await _supabase
+          .from('Items')
+          .select('*')
+          .eq('item_code', tagCode);
+
+        if (fetchError || !items || items.length === 0) {
+          alert(`⚠️ 数据库查无此货！\n\nNFC 读取代码是: "${tagCode}"`);
+          return;
+        }
+
+        const item = items[0];
+        const currentStock = parseInt(item.stock, 10);
+        const qtyToAdd = parseInt(qty, 10);
+
+        // 🔴【进货申请确认框】
+        const confirmMsg = `❓ 请确认进货申请：\n\n供应商：${supplier}\n进货产品：${item.item_name}\n申请入库：+${qtyToAdd} 件\n当前库存：${currentStock} 件\n审核通过后预计库存：${currentStock + qtyToAdd} 件\n\n是否确认提交给 Office 审核？`;
+        if (!confirm(confirmMsg)) {
+          alert("🚫 已取消本次进货申请。");
+          return;
+        }
+
+        // 写入待审核队列，不再直接修改 Items 或 inbound_logs
+        const { error: reqError } = await _supabase
+          .from('pending_requests')
+          .insert([{
+            request_type: 'inbound',
+            company_or_supplier: supplier,
+            item_code: item.item_code,
+            item_name: item.item_name,
+            quantity: qtyToAdd,
+            status: 'pending'
+          }]);
+
+        if (reqError) {
+          alert("❌ 提交审核失败 (pending_requests 表 INSERT 被拒)：\n" + reqError.message);
+          return;
+        }
+
+        alert(`✅ 已提交进货申请！\n\n供应商: ${supplier}\n货物: ${item.item_name}\n申请入库: +${qtyToAdd} 件\n等待 Office 审核通过后自动增加库存。`);
+        location.reload();
+
+      } catch (err) {
+        alert("系统发生未知错误: " + err.message);
+      }
+    }
+  </script>
+</body>
+</html>

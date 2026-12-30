@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>仓库 NFC 智能出货系统</title>
+  <!-- 引入 Supabase JS SDK -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <style>
+    * { box-sizing: border-box; }
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; max-width: 480px; margin: 20px auto; padding: 20px; border: 1px solid #e1e4e8; border-radius: 12px; box-shadow: 0 4px 12px rgba(0,0,0,0.05); background-color: #fff; }
+    h2 { text-align: center; color: #1a1a1a; margin-top: 10px; margin-bottom: 25px; }
+    .form-group { margin-bottom: 20px; }
+    label { display: block; margin-bottom: 8px; font-weight: 600; color: #333; }
+    select, input { width: 100%; padding: 12px; font-size: 16px; border: 1px solid #ccc; border-radius: 8px; outline: none; background-color: #f9f9f9; }
+    select:focus, input:focus { border-color: #0070f3; background-color: #fff; }
+    button { width: 100%; padding: 14px; font-size: 18px; font-weight: bold; color: white; background-color: #0070f3; border: none; border-radius: 8px; cursor: pointer; transition: background 0.2s; margin-top: 10px; }
+    button:active { background-color: #0051a2; }
+    .status { margin-top: 20px; padding: 12px; background: #f0f4f8; border-left: 4px solid #0070f3; border-radius: 4px; font-size: 14px; color: #444; }
+  </style>
+</head>
+<body>
+
+  <h2>📦 仓库 NFC 出货申请 (v2.1 审核版)</h2>
+
+  <div class="form-group">
+    <label for="company-select">提货公司：</label>
+    <select id="company-select">
+      <option value="">-- 加载公司列表中 --</option>
+    </select>
+  </div>
+
+  <div class="form-group">
+    <label for="qty-input">出货数量：</label>
+    <input type="number" id="qty-input" value="1" min="1">
+  </div>
+
+  <button id="start-nfc-btn">🚀 开启 NFC 感应提交申请</button>
+
+  <div class="status" id="status-box">系统就绪，请选择公司后开启 NFC。</div>
+
+  <script>
+    const SUPABASE_URL = "https://zssqrmexciyodxczswcv.supabase.co";
+    const SUPABASE_ANON_KEY = "sb_publishable_q8CFfpUt_SzMqILbtd-AVg_8HWPNIoW";
+
+    const _supabase = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+    // 🔴【核心：防连发/重复触发表锁】
+    let isProcessing = false;
+
+    // 1. 自动加载 Companies 表
+    window.addEventListener('DOMContentLoaded', async () => {
+      const selectEl = document.getElementById('company-select');
+
+      const { data, error } = await _supabase.from('Companies').select('company_name');
+
+      if (error) {
+        selectEl.innerHTML = `<option value="">加载失败: ${error.message}</option>`;
+        return;
+      }
+
+      if (data && data.length > 0) {
+        selectEl.innerHTML = `<option value="">-- 请选择提货公司 --</option>`;
+        data.forEach(item => {
+          const opt = document.createElement('option');
+          opt.value = item.company_name;
+          opt.textContent = item.company_name;
+          selectEl.appendChild(opt);
+        });
+      } else {
+        selectEl.innerHTML = `<option value="">无可用公司数据</option>`;
+      }
+    });
+
+    // 2. 点击“开启 NFC”
+    document.getElementById('start-nfc-btn').addEventListener('click', async () => {
+      const company = document.getElementById('company-select').value;
+      const qty = document.getElementById('qty-input').value;
+      const statusBox = document.getElementById('status-box');
+
+      if (!company) { alert("请先选择提货公司！"); return; }
+      if (!qty || qty <= 0) { alert("请输入正确的出货数量！"); return; }
+
+      if (!('NDEFReader' in window)) {
+        alert("当前浏览器不支持 Web NFC，请确保使用安卓 Chrome 浏览器！");
+        return;
+      }
+
+      try {
+        const ndef = new NDEFReader();
+        await ndef.scan();
+        statusBox.innerText = "📡 NFC 正在监听中，请将手机背面贴近芯片...";
+        alert("📡 NFC 感应已开启！请把手机背面贴近芯片...");
+
+        ndef.addEventListener("reading", async ({ message }) => {
+          if (isProcessing) {
+            console.log("正在处理中，忽略重复感应");
+            return;
+          }
+
+          let tagCode = "";
+
+          for (const record of message.records) {
+            if (record.recordType === "text") {
+              const textDecoder = new TextDecoder(record.encoding || "utf-8");
+              tagCode = textDecoder.decode(record.data);
+            }
+          }
+          if (!tagCode && message.records.length > 0) {
+            tagCode = new TextDecoder().decode(message.records[0].data);
+          }
+
+          tagCode = tagCode.trim();
+
+          if (!tagCode) {
+            alert("⚠️ 贴纸内容为空，或不是 Text 格式！");
+            return;
+          }
+
+          isProcessing = true;
+
+          try {
+            await processOutbound(tagCode, qty, company);
+          } finally {
+            isProcessing = false;
+          }
+        });
+
+      } catch (err) {
+        alert("开启 NFC 失败 (权限或HTTPS限制): " + err.message);
+      }
+    });
+
+    // 3. 核心出货申请函数（保留查货、库存校验与二次确认；改为写 pending_requests）
+    async function processOutbound(tagCode, qty, companyName) {
+      try {
+        const { data: items, error: fetchError } = await _supabase
+          .from('Items')
+          .select('*')
+          .eq('item_code', tagCode);
+
+        if (fetchError) {
+          alert("❌ Items 表读取失败，请检查 RLS 策略或表名：\n" + fetchError.message);
+          return;
+        }
+
+        if (!items || items.length === 0) {
+          alert(`⚠️ 数据库查无此货！\n\nNFC 读取代码是: "${tagCode}"\n请检查 Items 表里 item_code 字段！`);
+          return;
+        }
+
+        const item = items[0];
+        const currentStock = parseInt(item.stock, 10);
+        const qtyToDeduct = parseInt(qty, 10);
+
+        if (currentStock < qtyToDeduct) {
+          alert(`⚠️ 库存不足！\n\n商品: ${item.item_name}\n现存库存: ${currentStock} 件\n尝试提货: ${qtyToDeduct} 件`);
+          return;
+        }
+
+        // 🔴【二次确认框】
+        const confirmMsg = `❓ 请确认出货申请：\n\n提货公司：${companyName}\n提货产品：${item.item_name}\n申请出货：${qtyToDeduct} 件\n当前库存：${currentStock} 件\n\n是否确认提交给 Office 审核？`;
+        if (!confirm(confirmMsg)) {
+          alert("🚫 已取消本次出货申请。");
+          return;
+        }
+
+        // 改为写入待审核队列，不再直接扣 Items 或写 outbound_logs
+        const { error: reqError } = await _supabase
+          .from('pending_requests')
+          .insert([{
+            request_type: 'outbound',
+            company_or_supplier: companyName,
+            item_code: item.item_code,
+            item_name: item.item_name,
+            quantity: qtyToDeduct,
+            status: 'pending'
+          }]);
+
+        if (reqError) {
+          alert("❌ 提交审核失败 (pending_requests 表 INSERT 被拒)：\n" + reqError.message);
+          return;
+        }
+
+        alert(`✅ 已提交出库申请！\n\n公司: ${companyName}\n货物: ${item.item_name}\n申请数量: ${qtyToDeduct} 件\n等待 Office 审核通过后自动扣减库存。`);
+        location.reload();
+
+      } catch (err) {
+        alert("系统发生未知错误: " + err.message);
+      }
+    }
+  </script>
+</body>
+</html>

@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Office 进出库审核后台</title>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <style>
+    * { box-sizing: border-box; }
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; max-width: 720px; margin: 20px auto; padding: 20px; background-color: #f4f6f8; color: #1a1a1a; }
+
+    #login-screen { max-width: 360px; margin: 80px auto; background: #fff; padding: 30px; border-radius: 12px; box-shadow: 0 4px 16px rgba(0,0,0,0.08); text-align: center; }
+    #login-screen h2 { margin-top: 0; margin-bottom: 10px; }
+    #login-screen p { color: #666; font-size: 14px; margin-bottom: 20px; }
+    #pin-input { width: 100%; padding: 12px; font-size: 18px; text-align: center; letter-spacing: 4px; border: 1px solid #ccc; border-radius: 8px; margin-bottom: 15px; outline: none; }
+    #pin-input:focus { border-color: #0070f3; }
+    #login-btn { width: 100%; padding: 12px; background: #0070f3; color: white; border: none; border-radius: 8px; font-size: 16px; font-weight: bold; cursor: pointer; }
+    #login-error { color: #ff4d4f; font-size: 14px; margin-top: 10px; display: none; }
+
+    #admin-panel { display: none; }
+    .header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; flex-wrap: wrap; gap: 10px; }
+    h2 { margin: 0; font-size: 22px; }
+    .header-btns { display: flex; gap: 8px; }
+    .refresh-btn { padding: 8px 14px; background: #0070f3; color: white; border: none; border-radius: 6px; cursor: pointer; font-weight: 600; }
+    .logout-btn { padding: 8px 14px; background: #666; color: white; border: none; border-radius: 6px; cursor: pointer; font-weight: 600; }
+
+    .card { background: #fff; border-radius: 10px; padding: 16px; margin-bottom: 14px; box-shadow: 0 2px 8px rgba(0,0,0,0.06); border-left: 5px solid #ccc; }
+    .card.outbound { border-left-color: #0070f3; }
+    .card.inbound { border-left-color: #27c93f; }
+    .badge { display: inline-block; padding: 3px 8px; border-radius: 4px; font-size: 12px; font-weight: bold; color: white; margin-right: 8px; }
+    .badge.outbound { background: #0070f3; }
+    .badge.inbound { background: #27c93f; }
+    .info { margin: 10px 0; font-size: 15px; line-height: 1.6; }
+    .time { font-size: 12px; color: #888; }
+    .actions { display: flex; gap: 10px; margin-top: 12px; }
+    .btn { flex: 1; padding: 10px; border: none; border-radius: 6px; font-size: 15px; font-weight: bold; cursor: pointer; }
+    .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+    .btn-approve { background: #27c93f; color: white; }
+    .btn-reject { background: #ff4d4f; color: white; }
+    .empty { text-align: center; padding: 40px 20px; background: #fff; border-radius: 10px; color: #666; }
+  </style>
+</head>
+<body>
+
+  <div id="login-screen">
+    <h2>🔒 Office 审核验证</h2>
+    <p>请输入管理员密码以进入审核后台</p>
+    <input type="password" id="pin-input" placeholder="输入密码" onkeypress="if(event.key==='Enter') checkPin()">
+    <button id="login-btn" onclick="checkPin()">解锁进入</button>
+    <div id="login-error">❌ 密码错误，请重试</div>
+  </div>
+
+  <div id="admin-panel">
+    <div class="header">
+      <h2>🖥️ Office 审核后台</h2>
+      <div class="header-btns">
+        <button class="refresh-btn" onclick="loadPending()">🔄 刷新待办</button>
+        <button class="logout-btn" onclick="logout()">🔒 锁定退出</button>
+      </div>
+    </div>
+    <div id="list-container">加载中...</div>
+  </div>
+
+  <script>
+    const ADMIN_PASSWORD = "143122";
+    const SUPABASE_URL = "https://zssqrmexciyodxczswcv.supabase.co";
+    const SUPABASE_ANON_KEY = "sb_publishable_q8CFfpUt_SzMqILbtd-AVg_8HWPNIoW";
+    const _supabase = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+    let isOperating = false;
+
+    if (sessionStorage.getItem('office_unlocked') === 'true') {
+      showAdminPanel();
+    }
+
+    function checkPin() {
+      const input = document.getElementById('pin-input').value.trim();
+      const errEl = document.getElementById('login-error');
+
+      if (input === ADMIN_PASSWORD) {
+        sessionStorage.setItem('office_unlocked', 'true');
+        errEl.style.display = 'none';
+        showAdminPanel();
+      } else {
+        errEl.style.display = 'block';
+        document.getElementById('pin-input').value = '';
+      }
+    }
+
+    function showAdminPanel() {
+      document.getElementById('login-screen').style.display = 'none';
+      document.getElementById('admin-panel').style.display = 'block';
+      loadPending();
+    }
+
+    function logout() {
+      sessionStorage.removeItem('office_unlocked');
+      document.getElementById('pin-input').value = '';
+      document.getElementById('admin-panel').style.display = 'none';
+      document.getElementById('login-screen').style.display = 'block';
+    }
+
+    async function loadPending() {
+      const container = document.getElementById('list-container');
+      const { data, error } = await _supabase
+        .from('pending_requests')
+        .select('*')
+        .eq('status', 'pending')
+        .order('created_at', { ascending: false });
+
+      if (error) {
+        container.innerHTML = `<div class="empty">❌ 加载失败: ${error.message}</div>`;
+        return;
+      }
+
+      if (!data || data.length === 0) {
+        container.innerHTML = `<div class="empty">🎉 当前没有待审核的进出库申请！</div>`;
+        return;
+      }
+
+      container.innerHTML = data.map(req => {
+        const isOut = req.request_type === 'outbound';
+        const typeLabel = isOut ? '出库申请' : '进货申请';
+        const targetLabel = isOut ? '提货公司' : '供应商';
+        const qtyLabel = isOut ? `-${req.quantity}` : `+${req.quantity}`;
+        const timeStr = new Date(req.created_at).toLocaleString('zh-CN');
+
+        return `
+          <div class="card ${req.request_type}">
+            <div>
+              <span class="badge ${req.request_type}">${typeLabel}</span>
+              <span class="time">单号 #${req.id} · ${timeStr}</span>
+            </div>
+            <div class="info">
+              <strong>产品：</strong>${req.item_name} (${req.item_code})<br>
+              <strong>${targetLabel}：</strong>${req.company_or_supplier}<br>
+              <strong>数量：</strong><strong>${qtyLabel} 件</strong>
+            </div>
+            <div class="actions">
+              <button class="btn btn-approve" onclick="approveRequest(${req.id}, this)">✅ 批准并更新库存</button>
+              <button class="btn btn-reject" onclick="rejectRequest(${req.id}, this)">❌ 拒绝</button>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    async function approveRequest(reqId, btnEl) {
+      if (isOperating) return;
+      if (!confirm(`确定要批准单号 #${reqId} 并正式更新库存吗？`)) return;
+
+      isOperating = true;
+      btnEl.disabled = true;
+      btnEl.innerText = "处理中...";
+
+      try {
+        const { data: reqs, error: reqErr } = await _supabase
+          .from('pending_requests')
+          .select('*')
+          .eq('id', reqId)
+          .eq('status', 'pending');
+
+        if (reqErr || !reqs || reqs.length === 0) {
+          alert("该申请已被处理或不存在！");
+          loadPending();
+          return;
+        }
+
+        const req = reqs[0];
+        const isOut = req.request_type === 'outbound';
+
+        const { data: items, error: itemErr } = await _supabase
+          .from('Items')
+          .select('*')
+          .eq('item_code', req.item_code);
+
+        if (itemErr || !items || items.length === 0) {
+          alert(`❌ 找不到商品代码: ${req.item_code}`);
+          return;
+        }
+
+        const item = items[0];
+        const currentStock = parseInt(item.stock, 10);
+        const qty = parseInt(req.quantity, 10);
+
+        if (isOut && currentStock < qty) {
+          alert(`⚠️ 库存不足，无法批准出库！\n当前库存: ${currentStock} 件\n申请出库: ${qty} 件`);
+          return;
+        }
+
+        const newStock = isOut ? (currentStock - qty) : (currentStock + qty);
+
+        const { error: updateErr } = await _supabase
+          .from('Items')
+          .update({ stock: newStock })
+          .eq('id', item.id);
+
+        if (updateErr) {
+          alert("❌ 更新库存失败: " + updateErr.message);
+          return;
+        }
+
+        if (isOut) {
+          await _supabase.from('outbound_logs').insert([{
+            company_name: req.company_or_supplier,
+            item_code: req.item_code,
+            item_name: req.item_name,
+            quantity: qty
+          }]);
+        } else {
+          await _supabase.from('inbound_logs').insert([{
+            supplier_name: req.company_or_supplier,
+            item_code: req.item_code,
+            item_name: req.item_name,
+            quantity: qty
+          }]);
+        }
+
+        await _supabase
+          .from('pending_requests')
+          .update({ status: 'approved', reviewed_at: new Date().toISOString() })
+          .eq('id', reqId);
+
+        alert(`✅ 已批准！库存已更新为 ${newStock} 件。`);
+        loadPending();
+      } finally {
+        isOperating = false;
+      }
+    }
+
+    async function rejectRequest(reqId, btnEl) {
+      if (isOperating) return;
+      if (!confirm(`确定要拒绝单号 #${reqId} 吗？库存不会发生变动。`)) return;
+
+      isOperating = true;
+      btnEl.disabled = true;
+
+      try {
+        const { error } = await _supabase
+          .from('pending_requests')
+          .update({ status: 'rejected', reviewed_at: new Date().toISOString() })
+          .eq('id', reqId);
+
+        if (error) {
+          alert("❌ 操作失败: " + error.message);
+          return;
+        }
+
+        alert("🚫 已拒绝该申请。");
+        loadPending();
+      } finally {
+        isOperating = false;
+      }
+    }
+  </script>
+</body>
+</html>
