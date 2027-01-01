@@ -22,6 +22,38 @@
     button:disabled { background-color: #9ca3af; cursor: not-allowed; }
     .status { margin-top: 18px; padding: 12px; background: #f0f4f8; border-left: 4px solid #0070f3; border-radius: 4px; font-size: 14px; color: #444; }
 
+    /* 实时审核通知横幅 */
+    .notify-banner {
+      display: none;
+      position: fixed;
+      top: 14px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: calc(100% - 28px);
+      max-width: 460px;
+      z-index: 9999;
+      padding: 14px 16px;
+      border-radius: 10px;
+      color: #fff;
+      box-shadow: 0 10px 25px rgba(0,0,0,0.22);
+      font-size: 14px;
+      line-height: 1.5;
+    }
+    .notify-banner.approved { background: #15803d; }
+    .notify-banner.rejected { background: #dc2626; }
+    .notify-top { display: flex; justify-content: space-between; align-items: center; font-weight: 700; margin-bottom: 4px; }
+    .notify-close { background: transparent; border: none; color: #fff; font-size: 18px; padding: 0 4px; margin: 0; width: auto; cursor: pointer; }
+
+    .watch-box {
+      margin-top: 12px;
+      padding: 10px 12px;
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      border-radius: 8px;
+      font-size: 13px;
+      color: #334155;
+    }
+
     /* 扫完 NFC 后的拍照留底区域 */
     #photo-step { display: none; margin-top: 18px; padding: 16px; background: #f8fafc; border: 2px dashed #0070f3; border-radius: 12px; }
     .item-summary { font-size: 14px; color: #1f2937; line-height: 1.6; margin-bottom: 12px; background: #fff; padding: 10px 12px; border-radius: 8px; border: 1px solid #e5e7eb; }
@@ -34,6 +66,14 @@
   </style>
 </head>
 <body>
+  <div id="notify-banner" class="notify-banner">
+    <div class="notify-top">
+      <span id="notify-title">审核通知</span>
+      <button class="notify-close" onclick="hideNotify()" aria-label="关闭">×</button>
+    </div>
+    <div id="notify-body"></div>
+  </div>
+
   <div class="top-bar">
     <a href="./index.html" class="back-btn">← 返回主页</a>
     <img src="./logo.png" alt="Logo" class="top-logo">
@@ -57,6 +97,7 @@
     <button id="start-nfc-btn">🚀 第一步：开启 NFC 感应扫码</button>
 
     <div class="status" id="status-box">系统就绪，请选择公司和数量后开启 NFC。</div>
+    <div class="watch-box" id="watch-box">📡 审核监听：当前无待确认出库单</div>
   </div>
 
   <!-- 扫完 NFC 后显示：必须拍照才能提交 -->
@@ -76,19 +117,20 @@
     const SUPABASE_URL = "https://zssqrmexciyodxczswcv.supabase.co";
     const SUPABASE_ANON_KEY = "sb_publishable_q8CFfpUt_SzMqILbtd-AVg_8HWPNIoW";
     const PHOTO_BUCKET = "outbound-photos";
+    const WATCH_STORAGE_KEY = "outbound_watch_ids";
     const MAX_RAW_MB = 15;     // 拍照原图兜底上限
-    const MAX_UPLOAD_MB = 3;   // 压缩后上传上限（建议搭配桶内 5MB 限制）
+    const MAX_UPLOAD_MB = 3;   // 压缩后上传上限
 
     const _supabase = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
-    // 🔴【核心：防连发/重复触发表锁】
     let isProcessing = false;
     let nativeListenerAttached = false;
     let pendingOrder = null;
     let capturedBlob = null;
     let previewUrl = null;
+    let realtimeChannel = null;
+    let notifyTimer = null;
 
-    // 校验是否为大于 0 且最多 1 位小数的数字
     function isValidQty(val) {
       const s = String(val).trim();
       const n = parseFloat(s);
@@ -99,10 +141,116 @@
       return `${(bytes / 1024).toFixed(1)} KB`;
     }
 
-    // 1. 自动加载 Companies 表
-    window.addEventListener('DOMContentLoaded', async () => {
-      const selectEl = document.getElementById('company-select');
+    function getWatchedIds() {
+      try {
+        const raw = JSON.parse(localStorage.getItem(WATCH_STORAGE_KEY) || '[]');
+        return Array.isArray(raw) ? raw.map(Number).filter(Boolean) : [];
+      } catch {
+        return [];
+      }
+    }
 
+    function addWatchedId(id) {
+      const list = getWatchedIds();
+      if (!list.includes(Number(id))) {
+        list.unshift(Number(id));
+        localStorage.setItem(WATCH_STORAGE_KEY, JSON.stringify(list.slice(0, 30)));
+      }
+      renderWatchBox();
+    }
+
+    function removeWatchedId(id) {
+      const list = getWatchedIds().filter(x => x !== Number(id));
+      localStorage.setItem(WATCH_STORAGE_KEY, JSON.stringify(list));
+      renderWatchBox();
+    }
+
+    function renderWatchBox() {
+      const ids = getWatchedIds();
+      const el = document.getElementById('watch-box');
+      if (!el) return;
+      if (ids.length === 0) {
+        el.innerText = '📡 审核监听：当前无待确认出库单';
+      } else {
+        el.innerText = `📡 审核监听中（单号 ${ids.slice(0, 5).map(id => '#' + id).join('、')}）—— Office 批准或拒绝后会立刻提醒`;
+      }
+    }
+
+    function showNotify(type, title, body) {
+      const banner = document.getElementById('notify-banner');
+      banner.className = `notify-banner ${type}`;
+      document.getElementById('notify-title').innerText = title;
+      document.getElementById('notify-body').innerText = body;
+      banner.style.display = 'block';
+
+      if (navigator.vibrate) {
+        navigator.vibrate(type === 'approved' ? [200, 100, 200] : [400]);
+      }
+
+      clearTimeout(notifyTimer);
+      notifyTimer = setTimeout(hideNotify, 10000);
+    }
+
+    function hideNotify() {
+      document.getElementById('notify-banner').style.display = 'none';
+    }
+
+    async function syncWatchedStatus() {
+      const ids = getWatchedIds();
+      if (!ids.length) return;
+
+      const { data, error } = await _supabase
+        .from('pending_requests')
+        .select('id, item_name, company_or_supplier, quantity, status')
+        .in('id', ids);
+
+      if (error || !data) return;
+
+      for (const row of data) {
+        if (row.status === 'approved' || row.status === 'rejected') {
+          handleStatusChange(row);
+        }
+      }
+    }
+
+    function handleStatusChange(row) {
+      const ids = getWatchedIds();
+      if (!ids.includes(Number(row.id))) return;
+
+      removeWatchedId(row.id);
+
+      if (row.status === 'approved') {
+        const msg = `单号 #${row.id} · ${row.item_name}（${row.quantity} 件）已批准出库，可以放行！`;
+        showNotify('approved', '✅ Office 已批准出库', msg);
+        alert('✅ ' + msg);
+      } else if (row.status === 'rejected') {
+        const msg = `单号 #${row.id} · ${row.item_name}（${row.quantity} 件）已被拒绝，请勿放行。`;
+        showNotify('rejected', '❌ Office 已拒绝出库', msg);
+        alert('❌ ' + msg);
+      }
+    }
+
+    function setupRealtimeWatcher() {
+      if (realtimeChannel) return;
+      realtimeChannel = _supabase
+        .channel('outbound-pending-watch')
+        .on(
+          'postgres_changes',
+          { event: 'UPDATE', schema: 'public', table: 'pending_requests' },
+          (payload) => {
+            if (payload?.new) handleStatusChange(payload.new);
+          }
+        )
+        .subscribe();
+    }
+
+    // 1. 加载公司列表 & 启动实时审核监听
+    window.addEventListener('DOMContentLoaded', async () => {
+      renderWatchBox();
+      setupRealtimeWatcher();
+      syncWatchedStatus();
+
+      const selectEl = document.getElementById('company-select');
       const { data, error } = await _supabase.from('Companies').select('company_name');
 
       if (error) {
@@ -123,7 +271,12 @@
       }
     });
 
-    // 辅助函数：从原生 Capacitor NFC 插件事件中解析文本 tagCode
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') {
+        syncWatchedStatus();
+      }
+    });
+
     function parseNativeTagCode(event) {
       try {
         const records = event?.tag?.ndefMessage || event?.message?.records || event?.records || [];
@@ -148,7 +301,7 @@
       return "";
     }
 
-    // 2. 点击“开启 NFC” —— 自动分流 App 原生插件 / Chrome 网页
+    // 2. 开启 NFC
     document.getElementById('start-nfc-btn').addEventListener('click', async () => {
       const company = document.getElementById('company-select').value;
       const qty = document.getElementById('qty-input').value;
@@ -371,7 +524,7 @@
       }
     });
 
-    // 5. 上传照片到 Storage 并写入 pending_requests
+    // 5. 上传照片到 Storage 并写入 pending_requests，同时记录单号用于实时提醒
     document.getElementById('submit-btn').addEventListener('click', async () => {
       if (!pendingOrder || !capturedBlob) {
         alert("⚠️ 请先拍一张出货照片再提交！");
@@ -402,7 +555,7 @@
         const { data: urlData } = _supabase.storage.from(PHOTO_BUCKET).getPublicUrl(fileName);
         const photoUrl = urlData?.publicUrl || '';
 
-        const { error: reqError } = await _supabase
+        const { data: insertedRows, error: reqError } = await _supabase
           .from('pending_requests')
           .insert([{
             request_type: 'outbound',
@@ -412,14 +565,19 @@
             quantity: pendingOrder.qtyToDeduct,
             status: 'pending',
             photo_url: photoUrl
-          }]);
+          }])
+          .select('id');
 
         if (reqError) {
           throw new Error("提交审核失败 (pending_requests 表 INSERT 被拒)：" + reqError.message);
         }
 
-        alert(`✅ 已提交出库申请（含留底照片）！\n\n公司: ${pendingOrder.companyName}\n货物: ${pendingOrder.item.item_name}\n申请数量: ${pendingOrder.qtyToDeduct} 件\n等待 Office 审核通过后自动扣减库存。`);
-        location.reload();
+        const newId = insertedRows?.[0]?.id;
+        if (newId) addWatchedId(newId);
+
+        alert(`✅ 已提交出库申请（单号 #${newId ?? '-'}，含留底照片）！\n\n请保持页面开启，Office 批准后会立刻收到提醒。`);
+        resetFlow();
+        document.getElementById('status-box').innerText = `已提交单号 #${newId ?? '-'}，正在等待 Office 审核通知...`;
       } catch (err) {
         alert("❌ " + err.message);
         btn.disabled = false;
