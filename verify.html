@@ -35,6 +35,10 @@
     .badge.outbound { background: #0070f3; }
     .badge.inbound { background: #27c93f; }
     .info { margin: 10px 0; font-size: 15px; line-height: 1.6; }
+    .photo-box { margin: 10px 0; }
+    .photo-box img { width: 100%; max-height: 260px; object-fit: cover; border-radius: 8px; border: 1px solid #e5e7eb; display: block; }
+    .photo-tip { font-size: 12px; color: #6b7280; margin-top: 4px; }
+    .no-photo { font-size: 12px; color: #9ca3af; margin: 8px 0; }
     .time { font-size: 12px; color: #888; }
     .actions { display: flex; gap: 10px; margin-top: 12px; }
     .btn { flex: 1; padding: 10px; border: none; border-radius: 6px; font-size: 15px; font-weight: bold; cursor: pointer; }
@@ -79,6 +83,14 @@
 
     if (sessionStorage.getItem('office_unlocked') === 'true') {
       showAdminPanel();
+    }
+
+    function round1(val) {
+      return Number(parseFloat(val).toFixed(1));
+    }
+
+    function escapeAttr(str) {
+      return String(str || '').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
     }
 
     function checkPin() {
@@ -130,8 +142,21 @@
         const isOut = req.request_type === 'outbound';
         const typeLabel = isOut ? '出库申请' : '进货申请';
         const targetLabel = isOut ? '提货公司' : '供应商';
-        const qtyLabel = isOut ? `-${req.quantity}` : `+${req.quantity}`;
-        const timeStr = new Date(req.created_at).toLocaleString('zh-CN');
+        const qtyNum = round1(req.quantity);
+        const qtyLabel = isOut ? `-${qtyNum}` : `+${qtyNum}`;
+        const timeStr = req.created_at ? new Date(req.created_at).toLocaleString('zh-CN') : '无时间记录';
+        const safeUrl = escapeAttr(req.photo_url);
+
+        const photoHtml = req.photo_url
+          ? `
+            <div class="photo-box">
+              <a href="${safeUrl}" target="_blank" rel="noopener noreferrer">
+                <img src="${safeUrl}" alt="出货留底照片" loading="lazy">
+              </a>
+              <div class="photo-tip">点击照片可打开原图查看</div>
+            </div>
+          `
+          : (isOut ? `<div class="no-photo">⚠️ 未附带留底照片</div>` : '');
 
         return `
           <div class="card ${req.request_type}">
@@ -144,6 +169,7 @@
               <strong>${targetLabel}：</strong>${req.company_or_supplier}<br>
               <strong>数量：</strong><strong>${qtyLabel} 件</strong>
             </div>
+            ${photoHtml}
             <div class="actions">
               <button class="btn btn-approve" onclick="approveRequest(${req.id}, this)">✅ 批准并更新库存</button>
               <button class="btn btn-reject" onclick="rejectRequest(${req.id}, this)">❌ 拒绝</button>
@@ -159,6 +185,7 @@
 
       isOperating = true;
       btnEl.disabled = true;
+      const oldText = btnEl.innerText;
       btnEl.innerText = "处理中...";
 
       try {
@@ -188,15 +215,15 @@
         }
 
         const item = items[0];
-        const currentStock = parseInt(item.stock, 10);
-        const qty = parseInt(req.quantity, 10);
+        const currentStock = round1(item.stock);
+        const qty = round1(req.quantity);
 
         if (isOut && currentStock < qty) {
           alert(`⚠️ 库存不足，无法批准出库！\n当前库存: ${currentStock} 件\n申请出库: ${qty} 件`);
           return;
         }
 
-        const newStock = isOut ? (currentStock - qty) : (currentStock + qty);
+        const newStock = round1(isOut ? (currentStock - qty) : (currentStock + qty));
 
         const { error: updateErr } = await _supabase
           .from('Items')
@@ -209,30 +236,45 @@
         }
 
         if (isOut) {
-          await _supabase.from('outbound_logs').insert([{
+          const { error: logErr } = await _supabase.from('outbound_logs').insert([{
             company_name: req.company_or_supplier,
             item_code: req.item_code,
             item_name: req.item_name,
-            quantity: qty
+            quantity: qty,
+            photo_url: req.photo_url || null
           }]);
+          if (logErr) {
+            alert("⚠️ 库存已更新，但写入 outbound_logs 失败：" + logErr.message);
+          }
         } else {
-          await _supabase.from('inbound_logs').insert([{
+          const { error: logErr } = await _supabase.from('inbound_logs').insert([{
             supplier_name: req.company_or_supplier,
             item_code: req.item_code,
             item_name: req.item_name,
             quantity: qty
           }]);
+          if (logErr) {
+            alert("⚠️ 库存已更新，但写入 inbound_logs 失败：" + logErr.message);
+          }
         }
 
-        await _supabase
+        const { error: statusErr } = await _supabase
           .from('pending_requests')
           .update({ status: 'approved', reviewed_at: new Date().toISOString() })
           .eq('id', reqId);
+
+        if (statusErr) {
+          alert("⚠️ 库存已更新，但更新申请状态失败：" + statusErr.message);
+        }
 
         alert(`✅ 已批准！库存已更新为 ${newStock} 件。`);
         loadPending();
       } finally {
         isOperating = false;
+        if (btnEl.isConnected) {
+          btnEl.disabled = false;
+          btnEl.innerText = oldText;
+        }
       }
     }
 
@@ -258,6 +300,9 @@
         loadPending();
       } finally {
         isOperating = false;
+        if (btnEl.isConnected) {
+          btnEl.disabled = false;
+        }
       }
     }
   </script>
