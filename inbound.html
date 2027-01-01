@@ -36,8 +36,8 @@
   </div>
 
   <div class="form-group">
-    <label for="qty-input">进货数量：</label>
-    <input type="number" id="qty-input" value="1" min="1">
+    <label for="qty-input">进货数量（最多 1 位小数）：</label>
+    <input type="number" id="qty-input" value="1" min="0.1" step="0.1">
   </div>
 
   <button id="start-nfc-btn">📥 开启 NFC 感应提交申请</button>
@@ -80,13 +80,23 @@
       return "";
     }
 
+    // 校验是否为大于 0 且最多 1 位小数的数字
+    function isValidQty(val) {
+      const s = String(val).trim();
+      const n = parseFloat(s);
+      return !isNaN(n) && n > 0 && /^\d+(\.\d{1})?$/.test(s);
+    }
+
     // 点击开启 NFC 感应 —— 自动分流 App 原生插件 / Chrome Web NFC
     document.getElementById('start-nfc-btn').addEventListener('click', async () => {
       const supplier = document.getElementById('supplier-input').value.trim() || "默认供应商";
       const qty = document.getElementById('qty-input').value;
       const statusBox = document.getElementById('status-box');
 
-      if (!qty || qty <= 0) { alert("请输入正确的进货数量！"); return; }
+      if (!isValidQty(qty)) {
+        alert("请输入正确的进货数量（大于 0，最多允许 1 位小数，例如 1 或 1.5）！");
+        return;
+      }
 
       const cap = window.Capacitor;
       const isNative = Boolean(cap && typeof cap.isNativePlatform === 'function' && cap.isNativePlatform());
@@ -178,6 +188,11 @@
     // 核心进货申请（保留查货与二次确认；改为写入 pending_requests）
     async function processInbound(tagCode, qty, supplier) {
       try {
+        if (!isValidQty(qty)) {
+          alert("请输入正确的进货数量（大于 0，最多允许 1 位小数，例如 1 或 1.5）！");
+          return;
+        }
+
         const { data: items, error: fetchError } = await _supabase
           .from('Items')
           .select('*')
@@ -189,11 +204,12 @@
         }
 
         const item = items[0];
-        const currentStock = parseInt(item.stock, 10);
-        const qtyToAdd = parseInt(qty, 10);
+        const currentStock = Number(parseFloat(item.stock).toFixed(1));
+        const qtyToAdd = Number(parseFloat(qty).toFixed(1));
+        const expectedStock = Number((currentStock + qtyToAdd).toFixed(1));
 
         // 🔴【进货申请确认框】
-        const confirmMsg = `❓ 请确认进货申请：\n\n供应商：${supplier}\n进货产品：${item.item_name}\n申请入库：+${qtyToAdd} 件\n当前库存：${currentStock} 件\n审核通过后预计库存：${currentStock + qtyToAdd} 件\n\n是否确认提交给 Office 审核？`;
+        const confirmMsg = `❓ 请确认进货申请：\n\n供应商：${supplier}\n进货产品：${item.item_name}\n申请入库：+${qtyToAdd} 件\n当前库存：${currentStock} 件\n审核通过后预计库存：${expectedStock} 件\n\n是否确认提交给 Office 审核？`;
         if (!confirm(confirmMsg)) {
           alert("🚫 已取消本次进货申请。");
           return;
