@@ -38,8 +38,8 @@
   </div>
 
   <div class="form-group">
-    <label for="qty-input">出货数量：</label>
-    <input type="number" id="qty-input" value="1" min="1">
+    <label for="qty-input">出货数量（最多 1 位小数）：</label>
+    <input type="number" id="qty-input" value="1" min="0.1" step="0.1">
   </div>
 
   <button id="start-nfc-btn">🚀 开启 NFC 感应提交申请</button>
@@ -55,6 +55,13 @@
     // 🔴【核心：防连发/重复触发表锁】
     let isProcessing = false;
     let nativeListenerAttached = false;
+
+    // 校验是否为大于 0 且最多 1 位小数的数字
+    function isValidQty(val) {
+      const s = String(val).trim();
+      const n = parseFloat(s);
+      return !isNaN(n) && n > 0 && /^\d+(\.\d{1})?$/.test(s);
+    }
 
     // 1. 自动加载 Companies 表
     window.addEventListener('DOMContentLoaded', async () => {
@@ -114,7 +121,10 @@
       const statusBox = document.getElementById('status-box');
 
       if (!company) { alert("请先选择提货公司！"); return; }
-      if (!qty || qty <= 0) { alert("请输入正确的出货数量！"); return; }
+      if (!isValidQty(qty)) {
+        alert("请输入正确的出货数量（大于 0，最多允许 1 位小数，例如 1 或 1.5）！");
+        return;
+      }
 
       // 判断是否运行在 Capacitor 原生安卓 App 中
       const cap = window.Capacitor;
@@ -219,6 +229,11 @@
     // 3. 核心出货申请函数（保留查货、库存校验与二次确认；改为写 pending_requests）
     async function processOutbound(tagCode, qty, companyName) {
       try {
+        if (!isValidQty(qty)) {
+          alert("请输入正确的出货数量（大于 0，最多允许 1 位小数，例如 1 或 1.5）！");
+          return;
+        }
+
         const { data: items, error: fetchError } = await _supabase
           .from('Items')
           .select('*')
@@ -235,8 +250,9 @@
         }
 
         const item = items[0];
-        const currentStock = parseInt(item.stock, 10);
-        const qtyToDeduct = parseInt(qty, 10);
+        const currentStock = Number(parseFloat(item.stock).toFixed(1));
+        const qtyToDeduct = Number(parseFloat(qty).toFixed(1));
+        const expectedStock = Number((currentStock - qtyToDeduct).toFixed(1));
 
         if (currentStock < qtyToDeduct) {
           alert(`⚠️ 库存不足！\n\n商品: ${item.item_name}\n现存库存: ${currentStock} 件\n尝试提货: ${qtyToDeduct} 件`);
@@ -244,7 +260,7 @@
         }
 
         // 🔴【二次确认框】
-        const confirmMsg = `❓ 请确认出货申请：\n\n提货公司：${companyName}\n提货产品：${item.item_name}\n申请出货：${qtyToDeduct} 件\n当前库存：${currentStock} 件\n\n是否确认提交给 Office 审核？`;
+        const confirmMsg = `❓ 请确认出货申请：\n\n提货公司：${companyName}\n提货产品：${item.item_name}\n申请出货：${qtyToDeduct} 件\n当前库存：${currentStock} 件\n审核通过后预计库存：${expectedStock} 件\n\n是否确认提交给 Office 审核？`;
         if (!confirm(confirmMsg)) {
           alert("🚫 已取消本次出货申请。");
           return;
