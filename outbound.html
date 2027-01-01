@@ -12,14 +12,25 @@
     .top-bar { display: flex; flex-direction: column; gap: 12px; margin-bottom: 14px; }
     .back-btn { align-self: flex-start; display: inline-flex; align-items: center; padding: 8px 14px; background: #111827; color: #fff; text-decoration: none; border-radius: 8px; font-size: 14px; box-shadow: 0 2px 8px rgba(0,0,0,0.15); }
     .top-logo { display: block; margin: 4px auto 0; max-height: 84px; max-width: 82%; width: auto; height: auto; object-fit: contain; }
-    h2 { text-align: center; color: #1a1a1a; margin-top: 6px; margin-bottom: 25px; }
-    .form-group { margin-bottom: 20px; }
+    h2 { text-align: center; color: #1a1a1a; margin-top: 6px; margin-bottom: 20px; }
+    .form-group { margin-bottom: 18px; }
     label { display: block; margin-bottom: 8px; font-weight: 600; color: #333; }
     select, input { width: 100%; padding: 12px; font-size: 16px; border: 1px solid #ccc; border-radius: 8px; outline: none; background-color: #f9f9f9; }
     select:focus, input:focus { border-color: #0070f3; background-color: #fff; }
-    button { width: 100%; padding: 14px; font-size: 18px; font-weight: bold; color: white; background-color: #0070f3; border: none; border-radius: 8px; cursor: pointer; transition: background 0.2s; margin-top: 10px; }
+    button { width: 100%; padding: 14px; font-size: 17px; font-weight: bold; color: white; background-color: #0070f3; border: none; border-radius: 8px; cursor: pointer; transition: background 0.2s; margin-top: 10px; }
     button:active { background-color: #0051a2; }
-    .status { margin-top: 20px; padding: 12px; background: #f0f4f8; border-left: 4px solid #0070f3; border-radius: 4px; font-size: 14px; color: #444; }
+    button:disabled { background-color: #9ca3af; cursor: not-allowed; }
+    .status { margin-top: 18px; padding: 12px; background: #f0f4f8; border-left: 4px solid #0070f3; border-radius: 4px; font-size: 14px; color: #444; }
+
+    /* 扫完 NFC 后的拍照留底区域 */
+    #photo-step { display: none; margin-top: 18px; padding: 16px; background: #f8fafc; border: 2px dashed #0070f3; border-radius: 12px; }
+    .item-summary { font-size: 14px; color: #1f2937; line-height: 1.6; margin-bottom: 12px; background: #fff; padding: 10px 12px; border-radius: 8px; border: 1px solid #e5e7eb; }
+    .cam-btn { display: block; width: 100%; padding: 12px; text-align: center; background: #111827; color: #fff; border-radius: 8px; font-weight: 700; font-size: 15px; cursor: pointer; margin-bottom: 10px; }
+    #photo-preview { display: none; width: 100%; max-height: 260px; object-fit: cover; border-radius: 8px; margin-bottom: 10px; border: 1px solid #d1d5db; }
+    .photo-meta { font-size: 12px; color: #4b5563; margin-bottom: 10px; }
+    #submit-btn { background-color: #16a34a; margin-top: 6px; }
+    #submit-btn:active { background-color: #15803d; }
+    #cancel-btn { background-color: #6b7280; margin-top: 8px; font-size: 15px; padding: 10px; }
   </style>
 </head>
 <body>
@@ -28,39 +39,64 @@
     <img src="./logo.png" alt="Logo" class="top-logo">
   </div>
 
-  <h2>📦 仓库 NFC 出货申请 </h2>
+  <h2>📦 仓库 NFC 出货申请</h2>
 
-  <div class="form-group">
-    <label for="company-select">提货公司：</label>
-    <select id="company-select">
-      <option value="">-- 加载公司列表中 --</option>
-    </select>
+  <div id="scan-step">
+    <div class="form-group">
+      <label for="company-select">提货公司：</label>
+      <select id="company-select">
+        <option value="">-- 加载公司列表中 --</option>
+      </select>
+    </div>
+
+    <div class="form-group">
+      <label for="qty-input">出货数量（最多 1 位小数）：</label>
+      <input type="number" id="qty-input" value="1" min="0.1" step="0.1">
+    </div>
+
+    <button id="start-nfc-btn">🚀 第一步：开启 NFC 感应扫码</button>
+
+    <div class="status" id="status-box">系统就绪，请选择公司和数量后开启 NFC。</div>
   </div>
 
-  <div class="form-group">
-    <label for="qty-input">出货数量（最多 1 位小数）：</label>
-    <input type="number" id="qty-input" value="1" min="0.1" step="0.1">
+  <!-- 扫完 NFC 后显示：必须拍照才能提交 -->
+  <div id="photo-step">
+    <div class="item-summary" id="item-summary"></div>
+
+    <label for="photo-input" class="cam-btn">📷 点击拍照留底（必拍）</label>
+    <input type="file" id="photo-input" accept="image/*" capture="environment" style="display:none;">
+    <img id="photo-preview" alt="出货照片预览">
+    <div class="photo-meta" id="photo-meta"></div>
+
+    <button id="submit-btn" disabled>✅ 确认上传照片并提交申请</button>
+    <button id="cancel-btn" onclick="resetFlow()">取消 / 重新扫码</button>
   </div>
-
-  <button id="start-nfc-btn">🚀 开启 NFC 感应提交申请</button>
-
-  <div class="status" id="status-box">系统就绪，请选择公司后开启 NFC。</div>
 
   <script>
     const SUPABASE_URL = "https://zssqrmexciyodxczswcv.supabase.co";
     const SUPABASE_ANON_KEY = "sb_publishable_q8CFfpUt_SzMqILbtd-AVg_8HWPNIoW";
+    const PHOTO_BUCKET = "outbound-photos";
+    const MAX_RAW_MB = 15;     // 拍照原图兜底上限
+    const MAX_UPLOAD_MB = 3;   // 压缩后上传上限（建议搭配桶内 5MB 限制）
 
     const _supabase = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
     // 🔴【核心：防连发/重复触发表锁】
     let isProcessing = false;
     let nativeListenerAttached = false;
+    let pendingOrder = null;
+    let capturedBlob = null;
+    let previewUrl = null;
 
     // 校验是否为大于 0 且最多 1 位小数的数字
     function isValidQty(val) {
       const s = String(val).trim();
       const n = parseFloat(s);
       return !isNaN(n) && n > 0 && /^\d+(\.\d{1})?$/.test(s);
+    }
+
+    function formatKB(bytes) {
+      return `${(bytes / 1024).toFixed(1)} KB`;
     }
 
     // 1. 自动加载 Companies 表
@@ -94,7 +130,6 @@
         for (const rec of records) {
           if (rec.payload && Array.isArray(rec.payload)) {
             const bytes = new Uint8Array(rec.payload);
-            // NDEF Text Record 的第一个字节是状态字节（低6位为语言码长度）
             if (rec.tnf === 1 && rec.type && rec.type[0] === 0x54) {
               const langLen = bytes[0] & 0x3f;
               return new TextDecoder('utf-8').decode(bytes.slice(1 + langLen)).trim();
@@ -105,7 +140,6 @@
             return rec.text.trim();
           }
         }
-        // 如果插件直接返回了字符串或 UID，作为兜底
         if (typeof event?.data === 'string') return event.data.trim();
         if (typeof event?.tag?.id === 'string') return event.tag.id.trim();
       } catch (e) {
@@ -126,7 +160,6 @@
         return;
       }
 
-      // 判断是否运行在 Capacitor 原生安卓 App 中
       const cap = window.Capacitor;
       const isNative = Boolean(cap && typeof cap.isNativePlatform === 'function' && cap.isNativePlatform());
 
@@ -141,8 +174,8 @@
         try {
           if (!nativeListenerAttached && typeof nfcPlugin.addListener === 'function') {
             nfcPlugin.addListener('nfcEvent', async (event) => {
-              if (isProcessing) {
-                console.log("正在处理中，忽略重复感应");
+              if (isProcessing || pendingOrder) {
+                console.log("正在处理中或等待拍照，忽略重复感应");
                 return;
               }
               const tagCode = parseNativeTagCode(event);
@@ -155,7 +188,7 @@
               try {
                 const currentCompany = document.getElementById('company-select').value;
                 const currentQty = document.getElementById('qty-input').value;
-                await processOutbound(tagCode, currentQty, currentCompany);
+                await prepareOutbound(tagCode, currentQty, currentCompany);
               } finally {
                 isProcessing = false;
               }
@@ -175,7 +208,6 @@
         return;
       }
 
-      // ===== 浏览器环境（如安卓 Chrome）：保留原来的 Web NFC =====
       if (!('NDEFReader' in window)) {
         alert("当前浏览器不支持 Web NFC，请确保使用安卓 Chrome 浏览器！");
         return;
@@ -188,13 +220,12 @@
         alert("📡 NFC 感应已开启！请把手机背面贴近芯片...");
 
         ndef.addEventListener("reading", async ({ message }) => {
-          if (isProcessing) {
-            console.log("正在处理中，忽略重复感应");
+          if (isProcessing || pendingOrder) {
+            console.log("正在处理中或等待拍照，忽略重复感应");
             return;
           }
 
           let tagCode = "";
-
           for (const record of message.records) {
             if (record.recordType === "text") {
               const textDecoder = new TextDecoder(record.encoding || "utf-8");
@@ -206,16 +237,14 @@
           }
 
           tagCode = tagCode.trim();
-
           if (!tagCode) {
             alert("⚠️ 贴纸内容为空，或不是 Text 格式！");
             return;
           }
 
           isProcessing = true;
-
           try {
-            await processOutbound(tagCode, qty, company);
+            await prepareOutbound(tagCode, qty, company);
           } finally {
             isProcessing = false;
           }
@@ -226,8 +255,8 @@
       }
     });
 
-    // 3. 核心出货申请函数（保留查货、库存校验与二次确认；改为写 pending_requests）
-    async function processOutbound(tagCode, qty, companyName) {
+    // 3. 扫到货物后先核对库存，再进入强制拍照步骤
+    async function prepareOutbound(tagCode, qty, companyName) {
       try {
         if (!isValidQty(qty)) {
           alert("请输入正确的出货数量（大于 0，最多允许 1 位小数，例如 1 或 1.5）！");
@@ -259,36 +288,159 @@
           return;
         }
 
-        // 🔴【二次确认框】
-        const confirmMsg = `❓ 请确认出货申请：\n\n提货公司：${companyName}\n提货产品：${item.item_name}\n申请出货：${qtyToDeduct} 件\n当前库存：${currentStock} 件\n审核通过后预计库存：${expectedStock} 件\n\n是否确认提交给 Office 审核？`;
-        if (!confirm(confirmMsg)) {
-          alert("🚫 已取消本次出货申请。");
+        pendingOrder = { companyName, item, qtyToDeduct, currentStock, expectedStock };
+        capturedBlob = null;
+
+        document.getElementById('item-summary').innerHTML = `
+          <strong>✅ 已扫到货物，请拍照留底后提交：</strong><br>
+          提货公司：${companyName}<br>
+          提货产品：${item.item_name} (${item.item_code})<br>
+          申请出货：<strong>${qtyToDeduct} 件</strong><br>
+          当前库存：${currentStock} 件（审核通过后预计 ${expectedStock} 件）
+        `;
+        document.getElementById('photo-meta').innerText = `要求：必须拍照片；压缩后上限 ${MAX_UPLOAD_MB}MB。`;
+        document.getElementById('photo-preview').style.display = 'none';
+        document.getElementById('submit-btn').disabled = true;
+
+        document.getElementById('scan-step').style.display = 'none';
+        document.getElementById('photo-step').style.display = 'block';
+      } catch (err) {
+        alert("系统发生未知错误: " + err.message);
+      }
+    }
+
+    // 4. 压缩拍照图片
+    function compressImage(file, maxWidth = 1000, quality = 0.72) {
+      return new Promise((resolve, reject) => {
+        const img = new Image();
+        const url = URL.createObjectURL(file);
+        img.onload = () => {
+          let w = img.width;
+          let h = img.height;
+          if (w > maxWidth) {
+            h = Math.round((h * maxWidth) / w);
+            w = maxWidth;
+          }
+          const canvas = document.createElement('canvas');
+          canvas.width = w;
+          canvas.height = h;
+          canvas.getContext('2d').drawImage(img, 0, 0, w, h);
+          canvas.toBlob(blob => {
+            URL.revokeObjectURL(url);
+            blob ? resolve(blob) : reject(new Error("图片压缩失败"));
+          }, 'image/jpeg', quality);
+        };
+        img.onerror = () => {
+          URL.revokeObjectURL(url);
+          reject(new Error("无法读取所拍照片"));
+        };
+        img.src = url;
+      });
+    }
+
+    document.getElementById('photo-input').addEventListener('change', async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+
+      if (file.size > MAX_RAW_MB * 1024 * 1024) {
+        alert(`⚠️ 照片原图超过 ${MAX_RAW_MB}MB，请重新拍摄！`);
+        e.target.value = '';
+        return;
+      }
+
+      try {
+        const compressed = await compressImage(file);
+        if (compressed.size > MAX_UPLOAD_MB * 1024 * 1024) {
+          alert(`⚠️ 压缩后照片仍超过 ${MAX_UPLOAD_MB}MB，请重新拍摄！`);
+          e.target.value = '';
           return;
         }
 
-        // 改为写入待审核队列，不再直接扣 Items 或写 outbound_logs
+        if (previewUrl) URL.revokeObjectURL(previewUrl);
+        capturedBlob = compressed;
+        previewUrl = URL.createObjectURL(compressed);
+
+        const preview = document.getElementById('photo-preview');
+        preview.src = previewUrl;
+        preview.style.display = 'block';
+        document.getElementById('photo-meta').innerText =
+          `已压缩：${formatKB(compressed.size)}（原图 ${formatKB(file.size)}）`;
+        document.getElementById('submit-btn').disabled = false;
+      } catch (err) {
+        alert("❌ 处理照片失败: " + err.message);
+      }
+    });
+
+    // 5. 上传照片到 Storage 并写入 pending_requests
+    document.getElementById('submit-btn').addEventListener('click', async () => {
+      if (!pendingOrder || !capturedBlob) {
+        alert("⚠️ 请先拍一张出货照片再提交！");
+        return;
+      }
+
+      if (capturedBlob.size > MAX_UPLOAD_MB * 1024 * 1024) {
+        alert(`⚠️ 照片超过 ${MAX_UPLOAD_MB}MB 上限，请重新拍摄！`);
+        return;
+      }
+
+      const btn = document.getElementById('submit-btn');
+      btn.disabled = true;
+      btn.innerText = "正在上传照片并提交...";
+
+      try {
+        const safeCode = String(pendingOrder.item.item_code || 'item').replace(/[^a-zA-Z0-9._-]/g, '_');
+        const fileName = `${Date.now()}_${safeCode}.jpg`;
+
+        const { error: uploadError } = await _supabase.storage
+          .from(PHOTO_BUCKET)
+          .upload(fileName, capturedBlob, { contentType: 'image/jpeg', upsert: false });
+
+        if (uploadError) {
+          throw new Error("照片上传失败（请检查 Storage 桶 outbound-photos 与 Policies）：" + uploadError.message);
+        }
+
+        const { data: urlData } = _supabase.storage.from(PHOTO_BUCKET).getPublicUrl(fileName);
+        const photoUrl = urlData?.publicUrl || '';
+
         const { error: reqError } = await _supabase
           .from('pending_requests')
           .insert([{
             request_type: 'outbound',
-            company_or_supplier: companyName,
-            item_code: item.item_code,
-            item_name: item.item_name,
-            quantity: qtyToDeduct,
-            status: 'pending'
+            company_or_supplier: pendingOrder.companyName,
+            item_code: pendingOrder.item.item_code,
+            item_name: pendingOrder.item.item_name,
+            quantity: pendingOrder.qtyToDeduct,
+            status: 'pending',
+            photo_url: photoUrl
           }]);
 
         if (reqError) {
-          alert("❌ 提交审核失败 (pending_requests 表 INSERT 被拒)：\n" + reqError.message);
-          return;
+          throw new Error("提交审核失败 (pending_requests 表 INSERT 被拒)：" + reqError.message);
         }
 
-        alert(`✅ 已提交出库申请！\n\n公司: ${companyName}\n货物: ${item.item_name}\n申请数量: ${qtyToDeduct} 件\n等待 Office 审核通过后自动扣减库存。`);
+        alert(`✅ 已提交出库申请（含留底照片）！\n\n公司: ${pendingOrder.companyName}\n货物: ${pendingOrder.item.item_name}\n申请数量: ${pendingOrder.qtyToDeduct} 件\n等待 Office 审核通过后自动扣减库存。`);
         location.reload();
-
       } catch (err) {
-        alert("系统发生未知错误: " + err.message);
+        alert("❌ " + err.message);
+        btn.disabled = false;
+        btn.innerText = "✅ 确认上传照片并提交申请";
       }
+    });
+
+    function resetFlow() {
+      pendingOrder = null;
+      capturedBlob = null;
+      if (previewUrl) {
+        URL.revokeObjectURL(previewUrl);
+        previewUrl = null;
+      }
+      document.getElementById('photo-input').value = '';
+      document.getElementById('photo-preview').style.display = 'none';
+      document.getElementById('photo-meta').innerText = '';
+      document.getElementById('submit-btn').disabled = true;
+      document.getElementById('submit-btn').innerText = "✅ 确认上传照片并提交申请";
+      document.getElementById('photo-step').style.display = 'none';
+      document.getElementById('scan-step').style.display = 'block';
     }
   </script>
 </body>
