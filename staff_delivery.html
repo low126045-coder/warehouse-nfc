@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>员工端 - 发货照片</title>
+  <title>员工端 - 发货照片与领货确认</title>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <style>
     * { box-sizing: border-box; }
@@ -20,14 +20,34 @@
     .top-logo { display: block; margin: 4px auto 0; max-height: 76px; max-width: 80%; object-fit: contain; }
     .header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; }
     h2 { margin: 0; font-size: 21px; }
-    .refresh-btn { padding: 8px 12px; background: #ea580c; color: #fff; border: none; border-radius: 8px; font-weight: 600; cursor: pointer; }
+    .refresh-btn { padding: 8px 12px; background: #111827; color: #fff; border: none; border-radius: 8px; font-weight: 600; cursor: pointer; }
 
     .card {
       background: #fff; border-radius: 12px; padding: 16px; margin-bottom: 14px;
-      box-shadow: 0 2px 8px rgba(0,0,0,0.06); border-left: 5px solid #ea580c;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.06); border-left: 6px solid #ea580c;
     }
-    .card.done { border-left-color: #16a34a; }
-    .meta { font-size: 13px; color: #4b5563; margin: 6px 0 8px; }
+    /* 三种派送方式区分颜色 */
+    .card.mode-delivery { border-left-color: #ea580c; }   /* 员工自己派送：橙色 */
+    .card.mode-lalamove { border-left-color: #0284c7; }   /* Lalamove：天蓝/青色 */
+    .card.mode-pickup { border-left-color: #7c3aed; }     /* 自取：紫色 */
+    .card.done { background: #fcfcfd; }
+
+    .badge-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .mode-badge {
+      display: inline-block; padding: 3px 10px; border-radius: 999px;
+      font-size: 12px; font-weight: 700; color: #fff;
+    }
+    .mode-badge.mode-delivery { background: #ea580c; }
+    .mode-badge.mode-lalamove { background: #0284c7; }
+    .mode-badge.mode-pickup { background: #7c3aed; }
+
+    .state-badge {
+      display: inline-block; padding: 3px 8px; border-radius: 6px;
+      font-size: 12px; font-weight: 700; background: #f3f4f6; color: #374151;
+    }
+    .state-badge.ok { background: #dcfce7; color: #15803d; }
+
+    .meta { font-size: 13px; color: #4b5563; margin: 8px 0; }
     .items-box { background: #f9fafb; border: 1px solid #e5e7eb; border-radius: 8px; padding: 8px 12px; font-size: 13px; line-height: 1.5; }
     .photo-preview { width: 100%; max-height: 220px; object-fit: cover; border-radius: 8px; margin-top: 8px; border: 1px solid #d1d5db; }
     .comment-box {
@@ -35,9 +55,16 @@
       border-radius: 6px; font-size: 14px; color: #92400e; font-weight: 600;
     }
     .btn-cam {
-      display: block; width: 100%; padding: 12px; background: #111827; color: #fff;
+      display: block; width: 100%; padding: 12px; color: #fff;
       border-radius: 8px; font-size: 15px; font-weight: 700; text-align: center; cursor: pointer; margin-top: 10px;
     }
+    .btn-cam.mode-delivery { background: #ea580c; }
+    .btn-cam.mode-lalamove { background: #0284c7; }
+    .btn-pickup {
+      display: block; width: 100%; padding: 12px; background: #7c3aed; color: #fff;
+      border: none; border-radius: 8px; font-size: 15px; font-weight: 700; cursor: pointer; margin-top: 10px;
+    }
+    .btn-pickup:disabled, .btn-cam.disabled { opacity: 0.6; cursor: not-allowed; }
     .empty { text-align: center; padding: 36px 20px; background: #fff; border-radius: 12px; color: #6b7280; }
   </style>
 </head>
@@ -54,7 +81,7 @@
   </div>
 
   <div class="header">
-    <h2>🚚 发货照片（送货留底）</h2>
+    <h2>🚚 发货照片与领货确认</h2>
     <button class="refresh-btn" onclick="loadDeliveries()">🔄 刷新</button>
   </div>
 
@@ -69,49 +96,124 @@
 
     const _supabase = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
+    function getModeMeta(method) {
+      if (method === 'Lalamove') {
+        return { cls: 'mode-lalamove', label: 'Lalamove 派送', photoText: '📷 上传 Lalamove 送货照片' };
+      }
+      if (method === '自取') {
+        return { cls: 'mode-pickup', label: '客户自取', photoText: '' };
+      }
+      return { cls: 'mode-delivery', label: '员工自己派送', photoText: '📷 上传员工送货照片' };
+    }
+
+    function escapeHtml(str) {
+      return String(str || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
     async function loadDeliveries() {
       const container = document.getElementById('delivery-container');
       const { data: orders, error } = await _supabase
         .from('orders')
         .select('*, order_items(*)')
-        .eq('status', 'approved')
+        .in('status', ['approved', 'picked_up'])
         .order('created_at', { ascending: false })
-        .limit(40);
+        .limit(50);
 
       if (error) {
-        container.innerHTML = `<div class="empty">❌ 加载失败：${error.message}</div>`;
+        container.innerHTML = `<div class="empty">❌ 加载失败：${escapeHtml(error.message)}</div>`;
         return;
       }
 
       if (!orders || orders.length === 0) {
-        container.innerHTML = `<div class="empty">暂无已放行的送货订单</div>`;
+        container.innerHTML = `<div class="empty">暂无已放行的订单</div>`;
         return;
       }
 
       container.innerHTML = orders.map(o => {
-        const itemsHtml = (o.order_items || [])
-          .map(it => `· ${it.item_name} × ${it.quantity}`).join('<br>');
+        const mode = getModeMeta(o.delivery_method);
+        const isPickup = o.delivery_method === '自取';
+        const isPickedUp = o.status === 'picked_up';
+        const hasPhoto = Boolean(o.delivery_photo_url);
+        const isDone = isPickup ? isPickedUp : hasPhoto;
 
-        const photoHtml = o.delivery_photo_url
-          ? `<a href="${o.delivery_photo_url}" target="_blank" rel="noopener noreferrer"><img src="${o.delivery_photo_url}" class="photo-preview" alt="送货证据照片"></a>`
+        const itemsHtml = (o.order_items || [])
+          .map(it => `· ${escapeHtml(it.item_name)} × ${escapeHtml(it.quantity)}`).join('<br>');
+
+        const photoHtml = (!isPickup && hasPhoto)
+          ? `<a href="${escapeHtml(o.delivery_photo_url)}" target="_blank" rel="noopener noreferrer"><img src="${escapeHtml(o.delivery_photo_url)}" class="photo-preview" alt="送货证据照片"></a>`
           : '';
 
         const commentHtml = o.office_comment
-          ? `<div class="comment-box">💬 Office 留言：${o.office_comment}</div>`
+          ? `<div class="comment-box">💬 Office 留言：${escapeHtml(o.office_comment)}</div>`
           : '';
 
+        let stateLabel = '待处理';
+        if (isPickup) {
+          stateLabel = isPickedUp
+            ? `✅ 已被领走${o.picked_up_at ? ' · ' + new Date(o.picked_up_at).toLocaleString('zh-CN') : ''}`
+            : '⏳ 待客户领走';
+        } else {
+          stateLabel = hasPhoto ? '✅ 已上传送货照' : '⏳ 待上传送货照';
+        }
+
+        const actionHtml = isPickup
+          ? (isPickedUp
+              ? `<button class="btn-pickup" disabled>✅ 已标记为已被领走</button>`
+              : `<button class="btn-pickup" onclick="markPickedUp(${o.id}, this)">📦 确认已被领走</button>`)
+          : `
+            <label for="del-input-${o.id}" class="btn-cam ${mode.cls}">${hasPhoto ? '📷 重新上传送货照片' : mode.photoText}</label>
+            <input type="file" id="del-input-${o.id}" accept="image/*" capture="environment" style="display:none" onchange="uploadDeliveryPhoto(${o.id}, this)">
+          `;
+
         return `
-          <div class="card ${o.delivery_photo_url ? 'done' : ''}">
-            <div><strong>单号 #${o.id} · ${o.company_name}</strong>（${o.delivery_method}）</div>
-            <div class="meta">${o.delivery_photo_url ? '✅ 已上传送货照片' : '待上传送货证据'}</div>
+          <div class="card ${mode.cls} ${isDone ? 'done' : ''}">
+            <div class="badge-row">
+              <span class="mode-badge ${mode.cls}">${mode.label}</span>
+              <span class="state-badge ${isDone ? 'ok' : ''}">${stateLabel}</span>
+            </div>
+            <div class="meta">单号 #${o.id} · ${escapeHtml(o.company_name)}</div>
             <div class="items-box">${itemsHtml || '无明细'}</div>
             ${photoHtml}
             ${commentHtml}
-            <label for="del-input-${o.id}" class="btn-cam">${o.delivery_photo_url ? '📷 重新上传送货照片' : '📷 上传送货照片证据'}</label>
-            <input type="file" id="del-input-${o.id}" accept="image/*" capture="environment" style="display:none" onchange="uploadDeliveryPhoto(${o.id}, this)">
+            ${actionHtml}
           </div>
         `;
       }).join('');
+    }
+
+    async function markPickedUp(orderId, btnEl) {
+      if (!confirm(`确认自取订单 #${orderId} 已被客户领走吗？`)) return;
+      btnEl.disabled = true;
+      btnEl.innerText = '提交中...';
+
+      const nowIso = new Date().toISOString();
+      let { error } = await _supabase
+        .from('orders')
+        .update({ status: 'picked_up', picked_up_at: nowIso })
+        .eq('id', orderId);
+
+      // 若数据库未建 picked_up_at 列或 status check 约束，降级写 office_comment 标记
+      if (error) {
+        const fallback = await _supabase
+          .from('orders')
+          .update({ office_comment: `[已于 ${new Date().toLocaleString('zh-CN')} 确认已被领走]` })
+          .eq('id', orderId);
+        if (fallback.error) {
+          alert('❌ 标记失败：' + error.message);
+          btnEl.disabled = false;
+          btnEl.innerText = '📦 确认已被领走';
+          return;
+        }
+        alert('✅ 已记录为已被领走（建议补齐数据库 picked_up 状态与字段）。');
+      } else {
+        alert(`✅ 单号 #${orderId} 已标记为已被领走！`);
+      }
+
+      loadDeliveries();
     }
 
     function compressImage(file, maxWidth = 1000, quality = 0.72) {
@@ -174,13 +276,11 @@
       }
     }
 
-    // 仅当 Office 留言更新时刷新显示
+    // 仅当 Office 留言或订单状态变化时刷新列表（不主动弹通知）
     _supabase
-      .channel('staff-delivery-comments')
-      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'orders' }, (payload) => {
-        if (payload?.new?.office_comment) {
-          loadDeliveries();
-        }
+      .channel('staff-delivery-updates')
+      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'orders' }, () => {
+        loadDeliveries();
       })
       .subscribe();
 
