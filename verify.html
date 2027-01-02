@@ -23,13 +23,10 @@
     .tab-btn.active { background: #111827; color: #fff; }
 
     .card { background: #fff; border-radius: 10px; padding: 16px; margin-bottom: 14px; box-shadow: 0 2px 8px rgba(0,0,0,0.06); border-left: 5px solid #0070f3; }
-    .card.inbound { border-left-color: #16a34a; }
     .card.delivery { border-left-color: #ea580c; }
     .badge { display: inline-block; padding: 3px 8px; border-radius: 4px; font-size: 12px; font-weight: bold; color: #fff; margin-right: 6px; background: #0070f3; }
-    .badge.green { background: #16a34a; }
     .badge.orange { background: #ea580c; }
     .time { font-size: 12px; color: #6b7280; }
-    .info { margin: 10px 0; font-size: 14px; line-height: 1.6; }
     .items-box { background: #f9fafb; border: 1px solid #e5e7eb; border-radius: 8px; padding: 8px 12px; font-size: 14px; line-height: 1.5; margin: 8px 0; }
     .photo-box img { width: 100%; max-height: 260px; object-fit: cover; border-radius: 8px; border: 1px solid #e5e7eb; display: block; margin-top: 8px; }
     .comment-input { width: 100%; padding: 10px; border: 1px solid #d1d5db; border-radius: 8px; font-size: 14px; margin-top: 10px; }
@@ -62,12 +59,10 @@
   <div class="tabs">
     <button class="tab-btn active" onclick="switchTab('prep', this)">📦 备货待放行</button>
     <button class="tab-btn" onclick="switchTab('delivery', this)">🚚 送货照审核</button>
-    <button class="tab-btn" onclick="switchTab('inbound', this)">📥 进货审核</button>
   </div>
 
   <div id="tab-prep"></div>
   <div id="tab-delivery" style="display:none;"></div>
-  <div id="tab-inbound" style="display:none;"></div>
 
   <script>
     const SUPABASE_URL = "https://zssqrmexciyodxczswcv.supabase.co";
@@ -80,16 +75,19 @@
       return Number(parseFloat(val).toFixed(1));
     }
 
+    function escapeAttr(str) {
+      return String(str || '').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+    }
+
     function switchTab(name, btnEl) {
       document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
       btnEl.classList.add('active');
       document.getElementById('tab-prep').style.display = name === 'prep' ? 'block' : 'none';
       document.getElementById('tab-delivery').style.display = name === 'delivery' ? 'block' : 'none';
-      document.getElementById('tab-inbound').style.display = name === 'inbound' ? 'block' : 'none';
     }
 
     async function loadAll() {
-      await Promise.all([loadPrepOrders(), loadDeliveryPhotos(), loadInboundPending()]);
+      await Promise.all([loadPrepOrders(), loadDeliveryPhotos()]);
     }
 
     async function loadPrepOrders() {
@@ -107,7 +105,7 @@
         const itemsHtml = (o.order_items || [])
           .map(it => `· <strong>${it.item_name}</strong> (${it.item_code}) × <strong>${it.quantity}</strong>`).join('<br>');
         const photoHtml = o.prep_photo_url
-          ? `<div class="photo-box"><a href="${o.prep_photo_url}" target="_blank" rel="noopener noreferrer"><img src="${o.prep_photo_url}" alt="备货照"></a></div>`
+          ? `<div class="photo-box"><a href="${escapeAttr(o.prep_photo_url)}" target="_blank" rel="noopener noreferrer"><img src="${escapeAttr(o.prep_photo_url)}" alt="备货照"></a></div>`
           : '';
         return `
           <div class="card">
@@ -172,12 +170,12 @@
 
     async function rejectOrder(orderId, btnEl) {
       if (isOperating) return;
-      if (!confirm(`确定拒绝单号 #${orderId} 吗？`)) return;
+      if (!confirm(`确定拒绝单号 #${orderId} 吗？不会扣减库存。`)) return;
       isOperating = true;
       btnEl.disabled = true;
       try {
         await _supabase.from('orders').update({ status: 'rejected', reviewed_at: new Date().toISOString() }).eq('id', orderId);
-        alert('🚫 已拒绝该订单。');
+        alert('🚫 已拒绝该订单（未扣库存）。');
         loadAll();
       } finally {
         isOperating = false;
@@ -199,8 +197,8 @@
       container.innerHTML = data.map(o => `
         <div class="card delivery">
           <div><span class="badge orange">${o.delivery_method}</span><span class="time">单号 #${o.id} · ${o.company_name}</span></div>
-          <div class="photo-box"><a href="${o.delivery_photo_url}" target="_blank" rel="noopener noreferrer"><img src="${o.delivery_photo_url}" alt="送货照"></a></div>
-          <input type="text" class="comment-input" id="cmt-${o.id}" value="${(o.office_comment || '').replace(/"/g, '&quot;')}" placeholder="输入给员工的留言（例如：签名模糊请补拍）">
+          <div class="photo-box"><a href="${escapeAttr(o.delivery_photo_url)}" target="_blank" rel="noopener noreferrer"><img src="${escapeAttr(o.delivery_photo_url)}" alt="送货照"></a></div>
+          <input type="text" class="comment-input" id="cmt-${o.id}" value="${escapeAttr(o.office_comment)}" placeholder="输入给员工的留言（例如：签名模糊请补拍）">
           <button class="btn btn-comment" onclick="saveComment(${o.id}, this)">💬 发送/更新留言给员工</button>
         </div>
       `).join('');
@@ -217,72 +215,6 @@
         alert('❌ 保存留言失败：' + err.message);
       } finally {
         btnEl.disabled = false;
-      }
-    }
-
-    async function loadInboundPending() {
-      const container = document.getElementById('tab-inbound');
-      const { data, error } = await _supabase
-        .from('pending_requests')
-        .select('*')
-        .eq('request_type', 'inbound')
-        .eq('status', 'pending')
-        .order('created_at', { ascending: false });
-
-      if (error) { container.innerHTML = `<div class="empty">❌ 加载失败: ${error.message}</div>`; return; }
-      if (!data || data.length === 0) { container.innerHTML = `<div class="empty">🎉 当前没有待审核的进货申请</div>`; return; }
-
-      container.innerHTML = data.map(req => `
-        <div class="card inbound">
-          <div><span class="badge green">进货申请</span><span class="time">单号 #${req.id}</span></div>
-          <div class="info">
-            <strong>产品：</strong>${req.item_name} (${req.item_code})<br>
-            <strong>供应商：</strong>${req.company_or_supplier}<br>
-            <strong>数量：</strong>+${round1(req.quantity)} 件
-          </div>
-          <div class="actions">
-            <button class="btn btn-approve" onclick="approveInbound(${req.id}, this)">✅ 批准入库</button>
-            <button class="btn btn-reject" onclick="rejectInbound(${req.id}, this)">❌ 拒绝</button>
-          </div>
-        </div>
-      `).join('');
-    }
-
-    async function approveInbound(reqId, btnEl) {
-      if (isOperating) return;
-      if (!confirm(`确定批准进货单号 #${reqId}？`)) return;
-      isOperating = true; btnEl.disabled = true;
-      try {
-        const { data: reqs } = await _supabase.from('pending_requests').select('*').eq('id', reqId).eq('status', 'pending');
-        if (!reqs || reqs.length === 0) return;
-        const req = reqs[0];
-        const { data: items } = await _supabase.from('Items').select('*').eq('item_code', req.item_code);
-        if (!items || items.length === 0) throw new Error('找不到商品');
-        const item = items[0];
-        const newStock = round1(round1(item.stock) + round1(req.quantity));
-        await _supabase.from('Items').update({ stock: newStock }).eq('id', item.id);
-        await _supabase.from('inbound_logs').insert([{
-          supplier_name: req.company_or_supplier, item_code: req.item_code, item_name: req.item_name, quantity: round1(req.quantity)
-        }]);
-        await _supabase.from('pending_requests').update({ status: 'approved', reviewed_at: new Date().toISOString() }).eq('id', reqId);
-        alert(`✅ 已批准入库，库存更新为 ${newStock} 件`);
-        loadInboundPending();
-      } catch (err) {
-        alert('❌ ' + err.message);
-      } finally {
-        isOperating = false;
-      }
-    }
-
-    async function rejectInbound(reqId, btnEl) {
-      if (isOperating) return;
-      if (!confirm(`确定拒绝进货单号 #${reqId}？`)) return;
-      isOperating = true; btnEl.disabled = true;
-      try {
-        await _supabase.from('pending_requests').update({ status: 'rejected', reviewed_at: new Date().toISOString() }).eq('id', reqId);
-        loadInboundPending();
-      } finally {
-        isOperating = false;
       }
     }
 
