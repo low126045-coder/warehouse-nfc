@@ -3,133 +3,172 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>仓库 NFC 智能出货系统</title>
-  <!-- 引入 Supabase JS SDK -->
+  <title>派发订单（购物车出货）</title>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <style>
     * { box-sizing: border-box; }
-    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; max-width: 480px; margin: 20px auto; padding: 20px; border: 1px solid #e1e4e8; border-radius: 12px; box-shadow: 0 4px 12px rgba(0,0,0,0.05); background-color: #fff; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      max-width: 560px;
+      margin: 20px auto;
+      padding: 20px;
+      background-color: #f4f6f8;
+      color: #111827;
+    }
     .top-bar { display: flex; flex-direction: column; gap: 12px; margin-bottom: 14px; }
-    .back-btn { align-self: flex-start; display: inline-flex; align-items: center; padding: 8px 14px; background: #111827; color: #fff; text-decoration: none; border-radius: 8px; font-size: 14px; box-shadow: 0 2px 8px rgba(0,0,0,0.15); }
-    .top-logo { display: block; margin: 4px auto 0; max-height: 84px; max-width: 82%; width: auto; height: auto; object-fit: contain; }
-    h2 { text-align: center; color: #1a1a1a; margin-top: 6px; margin-bottom: 20px; }
-    .form-group { margin-bottom: 18px; }
-    label { display: block; margin-bottom: 8px; font-weight: 600; color: #333; }
-    select, input { width: 100%; padding: 12px; font-size: 16px; border: 1px solid #ccc; border-radius: 8px; outline: none; background-color: #f9f9f9; }
-    select:focus, input:focus { border-color: #0070f3; background-color: #fff; }
-    button { width: 100%; padding: 14px; font-size: 17px; font-weight: bold; color: white; background-color: #0070f3; border: none; border-radius: 8px; cursor: pointer; transition: background 0.2s; margin-top: 10px; }
-    button:active { background-color: #0051a2; }
-    button:disabled { background-color: #9ca3af; cursor: not-allowed; }
-    .status { margin-top: 18px; padding: 12px; background: #f0f4f8; border-left: 4px solid #0070f3; border-radius: 4px; font-size: 14px; color: #444; }
-
-    /* 实时审核通知横幅 */
-    .notify-banner {
-      display: none;
-      position: fixed;
-      top: 14px;
-      left: 50%;
-      transform: translateX(-50%);
-      width: calc(100% - 28px);
-      max-width: 460px;
-      z-index: 9999;
-      padding: 14px 16px;
-      border-radius: 10px;
-      color: #fff;
-      box-shadow: 0 10px 25px rgba(0,0,0,0.22);
-      font-size: 14px;
-      line-height: 1.5;
-    }
-    .notify-banner.approved { background: #15803d; }
-    .notify-banner.rejected { background: #dc2626; }
-    .notify-top { display: flex; justify-content: space-between; align-items: center; font-weight: 700; margin-bottom: 4px; }
-    .notify-close { background: transparent; border: none; color: #fff; font-size: 18px; padding: 0 4px; margin: 0; width: auto; cursor: pointer; }
-
-    .watch-box {
-      margin-top: 12px;
-      padding: 10px 12px;
-      background: #f8fafc;
-      border: 1px solid #e2e8f0;
+    .back-btn { align-self: flex-start; display: inline-flex; align-items: center; padding: 8px 14px; background: #111827; color: #fff; text-decoration: none; border-radius: 8px; font-size: 14px; }
+    .top-logo { display: block; margin: 4px auto 0; max-height: 76px; max-width: 80%; object-fit: contain; }
+    .card { background: #fff; border-radius: 12px; padding: 18px; margin-bottom: 16px; box-shadow: 0 2px 10px rgba(0,0,0,0.05); }
+    h2 { text-align: center; margin: 6px 0 18px; font-size: 21px; }
+    h3 { margin: 0 0 12px; font-size: 16px; color: #1f2937; }
+    label { display: block; margin-bottom: 6px; font-weight: 600; font-size: 14px; color: #374151; }
+    select, input {
+      width: 100%;
+      padding: 12px;
+      font-size: 15px;
+      border: 1px solid #d1d5db;
       border-radius: 8px;
-      font-size: 13px;
-      color: #334155;
+      background: #f9fafb;
+      outline: none;
+      margin-bottom: 12px;
     }
-
-    /* 扫完 NFC 后的拍照留底区域 */
-    #photo-step { display: none; margin-top: 18px; padding: 16px; background: #f8fafc; border: 2px dashed #0070f3; border-radius: 12px; }
-    .item-summary { font-size: 14px; color: #1f2937; line-height: 1.6; margin-bottom: 12px; background: #fff; padding: 10px 12px; border-radius: 8px; border: 1px solid #e5e7eb; }
-    .cam-btn { display: block; width: 100%; padding: 12px; text-align: center; background: #111827; color: #fff; border-radius: 8px; font-weight: 700; font-size: 15px; cursor: pointer; margin-bottom: 10px; }
-    #photo-preview { display: none; width: 100%; max-height: 260px; object-fit: cover; border-radius: 8px; margin-bottom: 10px; border: 1px solid #d1d5db; }
-    .photo-meta { font-size: 12px; color: #4b5563; margin-bottom: 10px; }
-    #submit-btn { background-color: #16a34a; margin-top: 6px; }
-    #submit-btn:active { background-color: #15803d; }
-    #cancel-btn { background-color: #6b7280; margin-top: 8px; font-size: 15px; padding: 10px; }
+    select:focus, input:focus { border-color: #0070f3; background: #fff; }
+    .delivery-options { display: flex; gap: 8px; margin-bottom: 4px; }
+    .delivery-opt {
+      flex: 1;
+      text-align: center;
+      padding: 10px 6px;
+      border: 1.5px solid #d1d5db;
+      border-radius: 8px;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+      background: #f9fafb;
+      color: #374151;
+    }
+    .delivery-opt.active {
+      border-color: #0070f3;
+      background: #eff6ff;
+      color: #0070f3;
+    }
+    .row { display: flex; gap: 10px; align-items: flex-end; }
+    .row > div:first-child { flex: 2; }
+    .row > div:last-child { flex: 1; }
+    .add-btn {
+      width: 100%;
+      padding: 12px;
+      background: #111827;
+      color: #fff;
+      border: none;
+      border-radius: 8px;
+      font-size: 15px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .cart-item {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 10px 12px;
+      border: 1px solid #e5e7eb;
+      border-radius: 8px;
+      margin-bottom: 8px;
+      background: #f9fafb;
+    }
+    .cart-item-info { font-size: 14px; line-height: 1.4; }
+    .cart-item-meta { font-size: 12px; color: #6b7280; }
+    .del-btn {
+      background: #fee2e2;
+      color: #dc2626;
+      border: none;
+      padding: 6px 10px;
+      border-radius: 6px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .empty-cart { text-align: center; color: #9ca3af; font-size: 14px; padding: 16px 0; }
+    .submit-btn {
+      width: 100%;
+      padding: 14px;
+      background: #0070f3;
+      color: #fff;
+      border: none;
+      border-radius: 10px;
+      font-size: 17px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .submit-btn:disabled { background: #9ca3af; cursor: not-allowed; }
   </style>
 </head>
 <body>
-  <div id="notify-banner" class="notify-banner">
-    <div class="notify-top">
-      <span id="notify-title">审核通知</span>
-      <button class="notify-close" onclick="hideNotify()" aria-label="关闭">×</button>
-    </div>
-    <div id="notify-body"></div>
-  </div>
+  <script>
+    if (sessionStorage.getItem('user_role') !== 'office') {
+      location.replace('./index.html');
+    }
+  </script>
 
   <div class="top-bar">
-    <a href="./index.html" class="back-btn">← 返回主页</a>
+    <a href="./index.html" class="back-btn">← 返回管理台</a>
     <img src="./logo.png" alt="Logo" class="top-logo">
   </div>
 
-  <h2>📦 仓库 NFC 出货申请</h2>
+  <h2>🛒 派发出货订单</h2>
 
-  <div id="scan-step">
-    <div class="form-group">
-      <label for="company-select">提货公司：</label>
-      <select id="company-select">
-        <option value="">-- 加载公司列表中 --</option>
-      </select>
+  <!-- 基本信息 -->
+  <div class="card">
+    <h3>1. 客户与派送方式</h3>
+    <label for="company-select">提货公司：</label>
+    <select id="company-select">
+      <option value="">-- 加载公司列表中 --</option>
+    </select>
+
+    <label>派送方式：</label>
+    <div class="delivery-options">
+      <div class="delivery-opt active" data-val="自取" onclick="selectDelivery(this)">自取</div>
+      <div class="delivery-opt" data-val="派送" onclick="selectDelivery(this)">派送</div>
+      <div class="delivery-opt" data-val="Lalamove" onclick="selectDelivery(this)">Lalamove</div>
     </div>
-
-    <div class="form-group">
-      <label for="qty-input">出货数量（最多 1 位小数）：</label>
-      <input type="number" id="qty-input" value="1" min="0.1" step="0.1">
-    </div>
-
-    <button id="start-nfc-btn">🚀 第一步：开启 NFC 感应扫码</button>
-
-    <div class="status" id="status-box">系统就绪，请选择公司和数量后开启 NFC。</div>
-    <div class="watch-box" id="watch-box">📡 审核监听：当前无待确认出库单</div>
   </div>
 
-  <!-- 扫完 NFC 后显示：必须拍照才能提交 -->
-  <div id="photo-step">
-    <div class="item-summary" id="item-summary"></div>
+  <!-- 添加商品 -->
+  <div class="card">
+    <h3>2. 添加商品到订单</h3>
+    <div class="row">
+      <div>
+        <label for="item-select">选择产品：</label>
+        <select id="item-select">
+          <option value="">-- 加载商品列表中 --</option>
+        </select>
+      </div>
+      <div>
+        <label for="qty-input">数量：</label>
+        <input type="number" id="qty-input" value="1" min="0.1" step="0.1">
+      </div>
+    </div>
+    <button class="add-btn" onclick="addToCart()">➕ 加入订单清单</button>
+  </div>
 
-    <label for="photo-input" class="cam-btn">📷 点击拍照留底（必拍）</label>
-    <input type="file" id="photo-input" accept="image/*" capture="environment" style="display:none;">
-    <img id="photo-preview" alt="出货照片预览">
-    <div class="photo-meta" id="photo-meta"></div>
-
-    <button id="submit-btn" disabled>✅ 确认上传照片并提交申请</button>
-    <button id="cancel-btn" onclick="resetFlow()">取消 / 重新扫码</button>
+  <!-- 购物车清单 -->
+  <div class="card">
+    <h3>3. 待发送订单清单（共 <span id="cart-count">0</span> 项）</h3>
+    <div id="cart-list"><div class="empty-cart">还没有添加商品</div></div>
+    <button id="submit-order-btn" class="submit-btn" onclick="submitOrder()" disabled>🚀 提交订单发给员工</button>
   </div>
 
   <script>
     const SUPABASE_URL = "https://zssqrmexciyodxczswcv.supabase.co";
     const SUPABASE_ANON_KEY = "sb_publishable_q8CFfpUt_SzMqILbtd-AVg_8HWPNIoW";
-    const PHOTO_BUCKET = "outbound-photos";
-    const WATCH_STORAGE_KEY = "outbound_watch_ids";
-    const MAX_RAW_MB = 15;     // 拍照原图兜底上限
-    const MAX_UPLOAD_MB = 3;   // 压缩后上传上限
-
     const _supabase = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
-    let isProcessing = false;
-    let nativeListenerAttached = false;
-    let pendingOrder = null;
-    let capturedBlob = null;
-    let previewUrl = null;
-    let realtimeChannel = null;
-    let notifyTimer = null;
+    let allItems = [];
+    let cart = [];
+    let deliveryMethod = '自取';
+
+    function round1(val) {
+      return Number(parseFloat(val).toFixed(1));
+    }
 
     function isValidQty(val) {
       const s = String(val).trim();
@@ -137,468 +176,145 @@
       return !isNaN(n) && n > 0 && /^\d+(\.\d{1})?$/.test(s);
     }
 
-    function formatKB(bytes) {
-      return `${(bytes / 1024).toFixed(1)} KB`;
+    function selectDelivery(el) {
+      document.querySelectorAll('.delivery-opt').forEach(node => node.classList.remove('active'));
+      el.classList.add('active');
+      deliveryMethod = el.dataset.val;
     }
 
-    function getWatchedIds() {
-      try {
-        const raw = JSON.parse(localStorage.getItem(WATCH_STORAGE_KEY) || '[]');
-        return Array.isArray(raw) ? raw.map(Number).filter(Boolean) : [];
-      } catch {
-        return [];
-      }
-    }
-
-    function addWatchedId(id) {
-      const list = getWatchedIds();
-      if (!list.includes(Number(id))) {
-        list.unshift(Number(id));
-        localStorage.setItem(WATCH_STORAGE_KEY, JSON.stringify(list.slice(0, 30)));
-      }
-      renderWatchBox();
-    }
-
-    function removeWatchedId(id) {
-      const list = getWatchedIds().filter(x => x !== Number(id));
-      localStorage.setItem(WATCH_STORAGE_KEY, JSON.stringify(list));
-      renderWatchBox();
-    }
-
-    function renderWatchBox() {
-      const ids = getWatchedIds();
-      const el = document.getElementById('watch-box');
-      if (!el) return;
-      if (ids.length === 0) {
-        el.innerText = '📡 审核监听：当前无待确认出库单';
-      } else {
-        el.innerText = `📡 审核监听中（单号 ${ids.slice(0, 5).map(id => '#' + id).join('、')}）—— Office 批准或拒绝后会立刻提醒`;
-      }
-    }
-
-    function showNotify(type, title, body) {
-      const banner = document.getElementById('notify-banner');
-      banner.className = `notify-banner ${type}`;
-      document.getElementById('notify-title').innerText = title;
-      document.getElementById('notify-body').innerText = body;
-      banner.style.display = 'block';
-
-      if (navigator.vibrate) {
-        navigator.vibrate(type === 'approved' ? [200, 100, 200] : [400]);
-      }
-
-      clearTimeout(notifyTimer);
-      notifyTimer = setTimeout(hideNotify, 10000);
-    }
-
-    function hideNotify() {
-      document.getElementById('notify-banner').style.display = 'none';
-    }
-
-    async function syncWatchedStatus() {
-      const ids = getWatchedIds();
-      if (!ids.length) return;
-
-      const { data, error } = await _supabase
-        .from('pending_requests')
-        .select('id, item_name, company_or_supplier, quantity, status')
-        .in('id', ids);
-
-      if (error || !data) return;
-
-      for (const row of data) {
-        if (row.status === 'approved' || row.status === 'rejected') {
-          handleStatusChange(row);
-        }
-      }
-    }
-
-    function handleStatusChange(row) {
-      const ids = getWatchedIds();
-      if (!ids.includes(Number(row.id))) return;
-
-      removeWatchedId(row.id);
-
-      if (row.status === 'approved') {
-        const msg = `单号 #${row.id} · ${row.item_name}（${row.quantity} 件）已批准出库，可以放行！`;
-        showNotify('approved', '✅ Office 已批准出库', msg);
-        alert('✅ ' + msg);
-      } else if (row.status === 'rejected') {
-        const msg = `单号 #${row.id} · ${row.item_name}（${row.quantity} 件）已被拒绝，请勿放行。`;
-        showNotify('rejected', '❌ Office 已拒绝出库', msg);
-        alert('❌ ' + msg);
-      }
-    }
-
-    function setupRealtimeWatcher() {
-      if (realtimeChannel) return;
-      realtimeChannel = _supabase
-        .channel('outbound-pending-watch')
-        .on(
-          'postgres_changes',
-          { event: 'UPDATE', schema: 'public', table: 'pending_requests' },
-          (payload) => {
-            if (payload?.new) handleStatusChange(payload.new);
-          }
-        )
-        .subscribe();
-    }
-
-    // 1. 加载公司列表 & 启动实时审核监听
     window.addEventListener('DOMContentLoaded', async () => {
-      renderWatchBox();
-      setupRealtimeWatcher();
-      syncWatchedStatus();
+      const companySel = document.getElementById('company-select');
+      const itemSel = document.getElementById('item-select');
 
-      const selectEl = document.getElementById('company-select');
-      const { data, error } = await _supabase.from('Companies').select('company_name');
+      const [compRes, itemRes] = await Promise.all([
+        _supabase.from('Companies').select('company_name').order('company_name'),
+        _supabase.from('Items').select('id, item_code, item_name, stock').order('item_name')
+      ]);
 
-      if (error) {
-        selectEl.innerHTML = `<option value="">加载失败: ${error.message}</option>`;
-        return;
-      }
-
-      if (data && data.length > 0) {
-        selectEl.innerHTML = `<option value="">-- 请选择提货公司 --</option>`;
-        data.forEach(item => {
-          const opt = document.createElement('option');
-          opt.value = item.company_name;
-          opt.textContent = item.company_name;
-          selectEl.appendChild(opt);
-        });
+      if (compRes.data && compRes.data.length > 0) {
+        companySel.innerHTML = `<option value="">-- 请选择提货公司 --</option>` +
+          compRes.data.map(c => `<option value="${c.company_name}">${c.company_name}</option>`).join('');
       } else {
-        selectEl.innerHTML = `<option value="">无可用公司数据</option>`;
+        companySel.innerHTML = `<option value="">加载公司失败</option>`;
+      }
+
+      if (itemRes.data && itemRes.data.length > 0) {
+        allItems = itemRes.data;
+        itemSel.innerHTML = `<option value="">-- 请选择产品 --</option>` +
+          allItems.map(i => `<option value="${i.item_code}">${i.item_name} (库存: ${round1(i.stock)})</option>`).join('');
+      } else {
+        itemSel.innerHTML = `<option value="">加载商品失败</option>`;
       }
     });
 
-    document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'visible') {
-        syncWatchedStatus();
-      }
-    });
+    function addToCart() {
+      const code = document.getElementById('item-select').value;
+      const qtyRaw = document.getElementById('qty-input').value;
 
-    function parseNativeTagCode(event) {
-      try {
-        const records = event?.tag?.ndefMessage || event?.message?.records || event?.records || [];
-        for (const rec of records) {
-          if (rec.payload && Array.isArray(rec.payload)) {
-            const bytes = new Uint8Array(rec.payload);
-            if (rec.tnf === 1 && rec.type && rec.type[0] === 0x54) {
-              const langLen = bytes[0] & 0x3f;
-              return new TextDecoder('utf-8').decode(bytes.slice(1 + langLen)).trim();
-            }
-            return new TextDecoder('utf-8').decode(bytes).trim();
-          }
-          if (typeof rec.text === 'string' && rec.text.trim()) {
-            return rec.text.trim();
-          }
-        }
-        if (typeof event?.data === 'string') return event.data.trim();
-        if (typeof event?.tag?.id === 'string') return event.tag.id.trim();
-      } catch (e) {
-        console.error("解析原生 NFC 数据失败:", e);
-      }
-      return "";
-    }
+      if (!code) { alert("请先选择产品！"); return; }
+      if (!isValidQty(qtyRaw)) { alert("数量必须大于 0，最多允许 1 位小数！"); return; }
 
-    // 2. 开启 NFC
-    document.getElementById('start-nfc-btn').addEventListener('click', async () => {
-      const company = document.getElementById('company-select').value;
-      const qty = document.getElementById('qty-input').value;
-      const statusBox = document.getElementById('status-box');
+      const item = allItems.find(i => i.item_code === code);
+      if (!item) return;
 
-      if (!company) { alert("请先选择提货公司！"); return; }
-      if (!isValidQty(qty)) {
-        alert("请输入正确的出货数量（大于 0，最多允许 1 位小数，例如 1 或 1.5）！");
+      const qty = round1(qtyRaw);
+      const stock = round1(item.stock);
+      const existing = cart.find(c => c.item_code === code);
+      const newTotal = existing ? round1(existing.quantity + qty) : qty;
+
+      if (newTotal > stock) {
+        alert(`⚠️ 库存不足！\n${item.item_name} 当前库存 ${stock} 件，清单累计申请 ${newTotal} 件。`);
         return;
       }
 
-      const cap = window.Capacitor;
-      const isNative = Boolean(cap && typeof cap.isNativePlatform === 'function' && cap.isNativePlatform());
-
-      if (isNative) {
-        const nfcPlugin = (cap.Plugins && (cap.Plugins.CapacitorNfc || cap.Plugins.Nfc)) || window.CapacitorNfc;
-
-        if (!nfcPlugin) {
-          alert("❌ App 内未检测到原生 NFC 插件！请确认已执行 npx cap sync android 并重新 Build APK。");
-          return;
-        }
-
-        try {
-          if (!nativeListenerAttached && typeof nfcPlugin.addListener === 'function') {
-            nfcPlugin.addListener('nfcEvent', async (event) => {
-              if (isProcessing || pendingOrder) {
-                console.log("正在处理中或等待拍照，忽略重复感应");
-                return;
-              }
-              const tagCode = parseNativeTagCode(event);
-              if (!tagCode) {
-                alert("⚠️ 贴纸内容为空，或无法解析为文本！");
-                return;
-              }
-
-              isProcessing = true;
-              try {
-                const currentCompany = document.getElementById('company-select').value;
-                const currentQty = document.getElementById('qty-input').value;
-                await prepareOutbound(tagCode, currentQty, currentCompany);
-              } finally {
-                isProcessing = false;
-              }
-            });
-            nativeListenerAttached = true;
-          }
-
-          if (typeof nfcPlugin.startScanning === 'function') {
-            await nfcPlugin.startScanning();
-          }
-
-          statusBox.innerText = "📡 [App 原生模式] NFC 正在监听中，请将手机背面贴近芯片...";
-          alert("📡 NFC 感应已开启！请把手机背面贴近芯片...");
-        } catch (err) {
-          alert("开启原生 NFC 失败: " + (err?.message || err));
-        }
-        return;
-      }
-
-      if (!('NDEFReader' in window)) {
-        alert("当前浏览器不支持 Web NFC，请确保使用安卓 Chrome 浏览器！");
-        return;
-      }
-
-      try {
-        const ndef = new NDEFReader();
-        await ndef.scan();
-        statusBox.innerText = "📡 NFC 正在监听中，请将手机背面贴近芯片...";
-        alert("📡 NFC 感应已开启！请把手机背面贴近芯片...");
-
-        ndef.addEventListener("reading", async ({ message }) => {
-          if (isProcessing || pendingOrder) {
-            console.log("正在处理中或等待拍照，忽略重复感应");
-            return;
-          }
-
-          let tagCode = "";
-          for (const record of message.records) {
-            if (record.recordType === "text") {
-              const textDecoder = new TextDecoder(record.encoding || "utf-8");
-              tagCode = textDecoder.decode(record.data);
-            }
-          }
-          if (!tagCode && message.records.length > 0) {
-            tagCode = new TextDecoder().decode(message.records[0].data);
-          }
-
-          tagCode = tagCode.trim();
-          if (!tagCode) {
-            alert("⚠️ 贴纸内容为空，或不是 Text 格式！");
-            return;
-          }
-
-          isProcessing = true;
-          try {
-            await prepareOutbound(tagCode, qty, company);
-          } finally {
-            isProcessing = false;
-          }
+      if (existing) {
+        existing.quantity = newTotal;
+      } else {
+        cart.push({
+          item_code: item.item_code,
+          item_name: item.item_name,
+          quantity: qty
         });
-
-      } catch (err) {
-        alert("开启 NFC 失败 (权限或HTTPS限制): " + err.message);
       }
-    });
 
-    // 3. 扫到货物后先核对库存，再进入强制拍照步骤
-    async function prepareOutbound(tagCode, qty, companyName) {
-      try {
-        if (!isValidQty(qty)) {
-          alert("请输入正确的出货数量（大于 0，最多允许 1 位小数，例如 1 或 1.5）！");
-          return;
-        }
-
-        const { data: items, error: fetchError } = await _supabase
-          .from('Items')
-          .select('*')
-          .eq('item_code', tagCode);
-
-        if (fetchError) {
-          alert("❌ Items 表读取失败，请检查 RLS 策略或表名：\n" + fetchError.message);
-          return;
-        }
-
-        if (!items || items.length === 0) {
-          alert(`⚠️ 数据库查无此货！\n\nNFC 读取代码是: "${tagCode}"\n请检查 Items 表里 item_code 字段！`);
-          return;
-        }
-
-        const item = items[0];
-        const currentStock = Number(parseFloat(item.stock).toFixed(1));
-        const qtyToDeduct = Number(parseFloat(qty).toFixed(1));
-        const expectedStock = Number((currentStock - qtyToDeduct).toFixed(1));
-
-        if (currentStock < qtyToDeduct) {
-          alert(`⚠️ 库存不足！\n\n商品: ${item.item_name}\n现存库存: ${currentStock} 件\n尝试提货: ${qtyToDeduct} 件`);
-          return;
-        }
-
-        pendingOrder = { companyName, item, qtyToDeduct, currentStock, expectedStock };
-        capturedBlob = null;
-
-        document.getElementById('item-summary').innerHTML = `
-          <strong>✅ 已扫到货物，请拍照留底后提交：</strong><br>
-          提货公司：${companyName}<br>
-          提货产品：${item.item_name} (${item.item_code})<br>
-          申请出货：<strong>${qtyToDeduct} 件</strong><br>
-          当前库存：${currentStock} 件（审核通过后预计 ${expectedStock} 件）
-        `;
-        document.getElementById('photo-meta').innerText = `要求：必须拍照片；压缩后上限 ${MAX_UPLOAD_MB}MB。`;
-        document.getElementById('photo-preview').style.display = 'none';
-        document.getElementById('submit-btn').disabled = true;
-
-        document.getElementById('scan-step').style.display = 'none';
-        document.getElementById('photo-step').style.display = 'block';
-      } catch (err) {
-        alert("系统发生未知错误: " + err.message);
-      }
+      document.getElementById('qty-input').value = '1';
+      renderCart();
     }
 
-    // 4. 压缩拍照图片
-    function compressImage(file, maxWidth = 1000, quality = 0.72) {
-      return new Promise((resolve, reject) => {
-        const img = new Image();
-        const url = URL.createObjectURL(file);
-        img.onload = () => {
-          let w = img.width;
-          let h = img.height;
-          if (w > maxWidth) {
-            h = Math.round((h * maxWidth) / w);
-            w = maxWidth;
-          }
-          const canvas = document.createElement('canvas');
-          canvas.width = w;
-          canvas.height = h;
-          canvas.getContext('2d').drawImage(img, 0, 0, w, h);
-          canvas.toBlob(blob => {
-            URL.revokeObjectURL(url);
-            blob ? resolve(blob) : reject(new Error("图片压缩失败"));
-          }, 'image/jpeg', quality);
-        };
-        img.onerror = () => {
-          URL.revokeObjectURL(url);
-          reject(new Error("无法读取所拍照片"));
-        };
-        img.src = url;
-      });
+    function removeFromCart(code) {
+      cart = cart.filter(c => c.item_code !== code);
+      renderCart();
     }
 
-    document.getElementById('photo-input').addEventListener('change', async (e) => {
-      const file = e.target.files?.[0];
-      if (!file) return;
+    function renderCart() {
+      const listEl = document.getElementById('cart-list');
+      const countEl = document.getElementById('cart-count');
+      const submitBtn = document.getElementById('submit-order-btn');
 
-      if (file.size > MAX_RAW_MB * 1024 * 1024) {
-        alert(`⚠️ 照片原图超过 ${MAX_RAW_MB}MB，请重新拍摄！`);
-        e.target.value = '';
+      countEl.innerText = cart.length;
+      submitBtn.disabled = cart.length === 0;
+
+      if (cart.length === 0) {
+        listEl.innerHTML = `<div class="empty-cart">还没有添加商品</div>`;
         return;
       }
 
-      try {
-        const compressed = await compressImage(file);
-        if (compressed.size > MAX_UPLOAD_MB * 1024 * 1024) {
-          alert(`⚠️ 压缩后照片仍超过 ${MAX_UPLOAD_MB}MB，请重新拍摄！`);
-          e.target.value = '';
-          return;
-        }
+      listEl.innerHTML = cart.map(c => `
+        <div class="cart-item">
+          <div class="cart-item-info">
+            <strong>${c.item_name}</strong>
+            <div class="cart-item-meta">编码：${c.item_code} · 数量：<strong>${c.quantity} 件</strong></div>
+          </div>
+          <button class="del-btn" onclick="removeFromCart('${c.item_code}')">移除</button>
+        </div>
+      `).join('');
+    }
 
-        if (previewUrl) URL.revokeObjectURL(previewUrl);
-        capturedBlob = compressed;
-        previewUrl = URL.createObjectURL(compressed);
+    async function submitOrder() {
+      const company = document.getElementById('company-select').value;
+      if (!company) { alert("请先选择提货公司！"); return; }
+      if (cart.length === 0) { alert("请先添加至少一件商品！"); return; }
 
-        const preview = document.getElementById('photo-preview');
-        preview.src = previewUrl;
-        preview.style.display = 'block';
-        document.getElementById('photo-meta').innerText =
-          `已压缩：${formatKB(compressed.size)}（原图 ${formatKB(file.size)}）`;
-        document.getElementById('submit-btn').disabled = false;
-      } catch (err) {
-        alert("❌ 处理照片失败: " + err.message);
-      }
-    });
+      const summary = cart.map(c => `· ${c.item_name} × ${c.quantity}`).join('\n');
+      if (!confirm(`确认派发以下订单给员工？\n\n公司：${company}\n派送方式：${deliveryMethod}\n\n${summary}`)) return;
 
-    // 5. 上传照片到 Storage 并写入 pending_requests，同时记录单号用于实时提醒
-    document.getElementById('submit-btn').addEventListener('click', async () => {
-      if (!pendingOrder || !capturedBlob) {
-        alert("⚠️ 请先拍一张出货照片再提交！");
-        return;
-      }
-
-      if (capturedBlob.size > MAX_UPLOAD_MB * 1024 * 1024) {
-        alert(`⚠️ 照片超过 ${MAX_UPLOAD_MB}MB 上限，请重新拍摄！`);
-        return;
-      }
-
-      const btn = document.getElementById('submit-btn');
+      const btn = document.getElementById('submit-order-btn');
       btn.disabled = true;
-      btn.innerText = "正在上传照片并提交...";
+      btn.innerText = "正在发送订单...";
 
       try {
-        const safeCode = String(pendingOrder.item.item_code || 'item').replace(/[^a-zA-Z0-9._-]/g, '_');
-        const fileName = `${Date.now()}_${safeCode}.jpg`;
-
-        const { error: uploadError } = await _supabase.storage
-          .from(PHOTO_BUCKET)
-          .upload(fileName, capturedBlob, { contentType: 'image/jpeg', upsert: false });
-
-        if (uploadError) {
-          throw new Error("照片上传失败（请检查 Storage 桶 outbound-photos 与 Policies）：" + uploadError.message);
-        }
-
-        const { data: urlData } = _supabase.storage.from(PHOTO_BUCKET).getPublicUrl(fileName);
-        const photoUrl = urlData?.publicUrl || '';
-
-        const { data: insertedRows, error: reqError } = await _supabase
-          .from('pending_requests')
+        const { data: orderData, error: orderErr } = await _supabase
+          .from('orders')
           .insert([{
-            request_type: 'outbound',
-            company_or_supplier: pendingOrder.companyName,
-            item_code: pendingOrder.item.item_code,
-            item_name: pendingOrder.item.item_name,
-            quantity: pendingOrder.qtyToDeduct,
-            status: 'pending',
-            photo_url: photoUrl
+            company_name: company,
+            delivery_method: deliveryMethod,
+            status: 'assigned'
           }])
-          .select('id');
+          .select('id')
+          .single();
 
-        if (reqError) {
-          throw new Error("提交审核失败 (pending_requests 表 INSERT 被拒)：" + reqError.message);
-        }
+        if (orderErr) throw new Error("创建主订单失败：" + orderErr.message);
 
-        const newId = insertedRows?.[0]?.id;
-        if (newId) addWatchedId(newId);
+        const orderId = orderData.id;
+        const itemsPayload = cart.map(c => ({
+          order_id: orderId,
+          item_code: c.item_code,
+          item_name: c.item_name,
+          quantity: c.quantity
+        }));
 
-        alert(`✅ 已提交出库申请（单号 #${newId ?? '-'}，含留底照片）！\n\n请保持页面开启，Office 批准后会立刻收到提醒。`);
-        resetFlow();
-        document.getElementById('status-box').innerText = `已提交单号 #${newId ?? '-'}，正在等待 Office 审核通知...`;
+        const { error: itemsErr } = await _supabase.from('order_items').insert(itemsPayload);
+        if (itemsErr) throw new Error("写入订单明细失败：" + itemsErr.message);
+
+        alert(`✅ 订单 #${orderId} 已成功派发！\n员工现在可以在「订单接收」中看到此订单。`);
+        cart = [];
+        renderCart();
       } catch (err) {
         alert("❌ " + err.message);
-        btn.disabled = false;
-        btn.innerText = "✅ 确认上传照片并提交申请";
+      } finally {
+        btn.disabled = cart.length === 0;
+        btn.innerText = "🚀 提交订单发给员工";
       }
-    });
-
-    function resetFlow() {
-      pendingOrder = null;
-      capturedBlob = null;
-      if (previewUrl) {
-        URL.revokeObjectURL(previewUrl);
-        previewUrl = null;
-      }
-      document.getElementById('photo-input').value = '';
-      document.getElementById('photo-preview').style.display = 'none';
-      document.getElementById('photo-meta').innerText = '';
-      document.getElementById('submit-btn').disabled = true;
-      document.getElementById('submit-btn').innerText = "✅ 确认上传照片并提交申请";
-      document.getElementById('photo-step').style.display = 'none';
-      document.getElementById('scan-step').style.display = 'block';
     }
   </script>
 </body>
