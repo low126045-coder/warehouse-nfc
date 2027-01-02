@@ -54,8 +54,9 @@
     .row { display: flex; gap: 10px; align-items: flex-end; }
     .row > div:first-child { flex: 2; }
     .row > div:last-child { flex: 1; }
+    .btn-row { display: flex; gap: 10px; margin-top: 2px; }
     .add-btn {
-      width: 100%;
+      flex: 1;
       padding: 12px;
       background: #111827;
       color: #fff;
@@ -64,6 +65,28 @@
       font-size: 15px;
       font-weight: 700;
       cursor: pointer;
+    }
+    .nfc-btn {
+      flex: 1;
+      padding: 12px;
+      background: #0070f3;
+      color: #fff;
+      border: none;
+      border-radius: 8px;
+      font-size: 15px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: background 0.2s, box-shadow 0.2s;
+    }
+    .nfc-btn.scanning {
+      background: #16a34a;
+      box-shadow: 0 0 0 3px rgba(22, 163, 74, 0.25);
+    }
+    .nfc-status {
+      margin-top: 10px;
+      font-size: 13px;
+      color: #4b5563;
+      min-height: 18px;
     }
     .cart-item {
       display: flex;
@@ -120,202 +143,3 @@
   <div class="card">
     <h3>1. 客户与派送方式</h3>
     <label for="company-select">提货公司：</label>
-    <select id="company-select">
-      <option value="">-- 加载公司列表中 --</option>
-    </select>
-
-    <label>派送方式：</label>
-    <div class="delivery-options">
-      <div class="delivery-opt active" data-val="自取" onclick="selectDelivery(this)">自取</div>
-      <div class="delivery-opt" data-val="派送" onclick="selectDelivery(this)">派送</div>
-      <div class="delivery-opt" data-val="Lalamove" onclick="selectDelivery(this)">Lalamove</div>
-    </div>
-  </div>
-
-  <!-- 添加商品 -->
-  <div class="card">
-    <h3>2. 添加商品到订单</h3>
-    <div class="row">
-      <div>
-        <label for="item-select">选择产品：</label>
-        <select id="item-select">
-          <option value="">-- 加载商品列表中 --</option>
-        </select>
-      </div>
-      <div>
-        <label for="qty-input">数量：</label>
-        <input type="number" id="qty-input" value="1" min="0.1" step="0.1">
-      </div>
-    </div>
-    <button class="add-btn" onclick="addToCart()">➕ 加入订单清单</button>
-  </div>
-
-  <!-- 购物车清单 -->
-  <div class="card">
-    <h3>3. 待发送订单清单（共 <span id="cart-count">0</span> 项）</h3>
-    <div id="cart-list"><div class="empty-cart">还没有添加商品</div></div>
-    <button id="submit-order-btn" class="submit-btn" onclick="submitOrder()" disabled>🚀 提交订单发给员工</button>
-  </div>
-
-  <script>
-    const SUPABASE_URL = "https://zssqrmexciyodxczswcv.supabase.co";
-    const SUPABASE_ANON_KEY = "sb_publishable_q8CFfpUt_SzMqILbtd-AVg_8HWPNIoW";
-    const _supabase = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
-
-    let allItems = [];
-    let cart = [];
-    let deliveryMethod = '自取';
-
-    function round1(val) {
-      return Number(parseFloat(val).toFixed(1));
-    }
-
-    function isValidQty(val) {
-      const s = String(val).trim();
-      const n = parseFloat(s);
-      return !isNaN(n) && n > 0 && /^\d+(\.\d{1})?$/.test(s);
-    }
-
-    function selectDelivery(el) {
-      document.querySelectorAll('.delivery-opt').forEach(node => node.classList.remove('active'));
-      el.classList.add('active');
-      deliveryMethod = el.dataset.val;
-    }
-
-    window.addEventListener('DOMContentLoaded', async () => {
-      const companySel = document.getElementById('company-select');
-      const itemSel = document.getElementById('item-select');
-
-      const [compRes, itemRes] = await Promise.all([
-        _supabase.from('Companies').select('company_name').order('company_name'),
-        _supabase.from('Items').select('id, item_code, item_name, stock').order('item_name')
-      ]);
-
-      if (compRes.data && compRes.data.length > 0) {
-        companySel.innerHTML = `<option value="">-- 请选择提货公司 --</option>` +
-          compRes.data.map(c => `<option value="${c.company_name}">${c.company_name}</option>`).join('');
-      } else {
-        companySel.innerHTML = `<option value="">加载公司失败</option>`;
-      }
-
-      if (itemRes.data && itemRes.data.length > 0) {
-        allItems = itemRes.data;
-        itemSel.innerHTML = `<option value="">-- 请选择产品 --</option>` +
-          allItems.map(i => `<option value="${i.item_code}">${i.item_name} (库存: ${round1(i.stock)})</option>`).join('');
-      } else {
-        itemSel.innerHTML = `<option value="">加载商品失败</option>`;
-      }
-    });
-
-    function addToCart() {
-      const code = document.getElementById('item-select').value;
-      const qtyRaw = document.getElementById('qty-input').value;
-
-      if (!code) { alert("请先选择产品！"); return; }
-      if (!isValidQty(qtyRaw)) { alert("数量必须大于 0，最多允许 1 位小数！"); return; }
-
-      const item = allItems.find(i => i.item_code === code);
-      if (!item) return;
-
-      const qty = round1(qtyRaw);
-      const stock = round1(item.stock);
-      const existing = cart.find(c => c.item_code === code);
-      const newTotal = existing ? round1(existing.quantity + qty) : qty;
-
-      if (newTotal > stock) {
-        alert(`⚠️ 库存不足！\n${item.item_name} 当前库存 ${stock} 件，清单累计申请 ${newTotal} 件。`);
-        return;
-      }
-
-      if (existing) {
-        existing.quantity = newTotal;
-      } else {
-        cart.push({
-          item_code: item.item_code,
-          item_name: item.item_name,
-          quantity: qty
-        });
-      }
-
-      document.getElementById('qty-input').value = '1';
-      renderCart();
-    }
-
-    function removeFromCart(code) {
-      cart = cart.filter(c => c.item_code !== code);
-      renderCart();
-    }
-
-    function renderCart() {
-      const listEl = document.getElementById('cart-list');
-      const countEl = document.getElementById('cart-count');
-      const submitBtn = document.getElementById('submit-order-btn');
-
-      countEl.innerText = cart.length;
-      submitBtn.disabled = cart.length === 0;
-
-      if (cart.length === 0) {
-        listEl.innerHTML = `<div class="empty-cart">还没有添加商品</div>`;
-        return;
-      }
-
-      listEl.innerHTML = cart.map(c => `
-        <div class="cart-item">
-          <div class="cart-item-info">
-            <strong>${c.item_name}</strong>
-            <div class="cart-item-meta">编码：${c.item_code} · 数量：<strong>${c.quantity} 件</strong></div>
-          </div>
-          <button class="del-btn" onclick="removeFromCart('${c.item_code}')">移除</button>
-        </div>
-      `).join('');
-    }
-
-    async function submitOrder() {
-      const company = document.getElementById('company-select').value;
-      if (!company) { alert("请先选择提货公司！"); return; }
-      if (cart.length === 0) { alert("请先添加至少一件商品！"); return; }
-
-      const summary = cart.map(c => `· ${c.item_name} × ${c.quantity}`).join('\n');
-      if (!confirm(`确认派发以下订单给员工？\n\n公司：${company}\n派送方式：${deliveryMethod}\n\n${summary}`)) return;
-
-      const btn = document.getElementById('submit-order-btn');
-      btn.disabled = true;
-      btn.innerText = "正在发送订单...";
-
-      try {
-        const { data: orderData, error: orderErr } = await _supabase
-          .from('orders')
-          .insert([{
-            company_name: company,
-            delivery_method: deliveryMethod,
-            status: 'assigned'
-          }])
-          .select('id')
-          .single();
-
-        if (orderErr) throw new Error("创建主订单失败：" + orderErr.message);
-
-        const orderId = orderData.id;
-        const itemsPayload = cart.map(c => ({
-          order_id: orderId,
-          item_code: c.item_code,
-          item_name: c.item_name,
-          quantity: c.quantity
-        }));
-
-        const { error: itemsErr } = await _supabase.from('order_items').insert(itemsPayload);
-        if (itemsErr) throw new Error("写入订单明细失败：" + itemsErr.message);
-
-        alert(`✅ 订单 #${orderId} 已成功派发！\n员工现在可以在「订单接收」中看到此订单。`);
-        cart = [];
-        renderCart();
-      } catch (err) {
-        alert("❌ " + err.message);
-      } finally {
-        btn.disabled = cart.length === 0;
-        btn.innerText = "🚀 提交订单发给员工";
-      }
-    }
-  </script>
-</body>
-</html>
