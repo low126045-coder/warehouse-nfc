@@ -143,3 +143,361 @@
   <div class="card">
     <h3>1. 客户与派送方式</h3>
     <label for="company-select">提货公司：</label>
+    <select id="company-select">
+      <option value="">-- 加载公司列表中 --</option>
+    </select>
+
+    <label>派送方式：</label>
+    <div class="delivery-options">
+      <div class="delivery-opt active" data-val="自取" onclick="selectDelivery(this)">自取</div>
+      <div class="delivery-opt" data-val="派送" onclick="selectDelivery(this)">派送</div>
+      <div class="delivery-opt" data-val="Lalamove" onclick="selectDelivery(this)">Lalamove</div>
+    </div>
+  </div>
+
+  <!-- 添加商品（支持手选 + NFC 扫码） -->
+  <div class="card">
+    <h3>2. 添加商品到订单</h3>
+    <div class="row">
+      <div>
+        <label for="item-select">选择产品：</label>
+        <select id="item-select">
+          <option value="">-- 加载商品列表中 --</option>
+        </select>
+      </div>
+      <div>
+        <label for="qty-input">数量：</label>
+        <input type="number" id="qty-input" value="1" min="0.1" step="0.1">
+      </div>
+    </div>
+    <div class="btn-row">
+      <button class="add-btn" onclick="addToCart()">➕ 手动加入</button>
+      <button id="start-nfc-btn" class="nfc-btn" onclick="startNfcScan()">📡 开启 NFC 扫码</button>
+    </div>
+    <div class="nfc-status" id="nfc-status">点击蓝色按钮开启 NFC，变绿后即可连续刷标签加入清单。</div>
+  </div>
+
+  <!-- 购物车清单 -->
+  <div class="card">
+    <h3>3. 待发送订单清单（共 <span id="cart-count">0</span> 项）</h3>
+    <div id="cart-list"><div class="empty-cart">还没有添加商品</div></div>
+    <button id="submit-order-btn" class="submit-btn" onclick="submitOrder()" disabled>🚀 提交订单发给员工</button>
+  </div>
+
+  <script>
+    const SUPABASE_URL = "https://zssqrmexciyodxczswcv.supabase.co";
+    const SUPABASE_ANON_KEY = "sb_publishable_q8CFfpUt_SzMqILbtd-AVg_8HWPNIoW";
+    const _supabase = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+    let allItems = [];
+    let cart = [];
+    let deliveryMethod = '自取';
+    let isProcessing = false;
+    let nativeListenerAttached = false;
+    let webNfcListenerAttached = false;
+
+    function round1(val) {
+      return Number(parseFloat(val).toFixed(1));
+    }
+
+    function isValidQty(val) {
+      const s = String(val).trim();
+      const n = parseFloat(s);
+      return !isNaN(n) && n > 0 && /^\d+(\.\d{1})?$/.test(s);
+    }
+
+    function selectDelivery(el) {
+      document.querySelectorAll('.delivery-opt').forEach(node => node.classList.remove('active'));
+      el.classList.add('active');
+      deliveryMethod = el.dataset.val;
+    }
+
+    function setNfcButtonActive(text) {
+      const btn = document.getElementById('start-nfc-btn');
+      btn.classList.add('scanning');
+      btn.innerText = text || '🟢 NFC 监听中...';
+    }
+
+    function setNfcStatus(msg) {
+      document.getElementById('nfc-status').innerText = msg;
+    }
+
+    window.addEventListener('DOMContentLoaded', async () => {
+      const companySel = document.getElementById('company-select');
+      const itemSel = document.getElementById('item-select');
+
+      const [compRes, itemRes] = await Promise.all([
+        _supabase.from('Companies').select('company_name').order('company_name'),
+        _supabase.from('Items').select('id, item_code, item_name, stock').order('item_name')
+      ]);
+
+      if (compRes.data && compRes.data.length > 0) {
+        companySel.innerHTML = `<option value="">-- 请选择提货公司 --</option>` +
+          compRes.data.map(c => `<option value="${c.company_name}">${c.company_name}</option>`).join('');
+      } else {
+        companySel.innerHTML = `<option value="">加载公司失败</option>`;
+      }
+
+      if (itemRes.data && itemRes.data.length > 0) {
+        allItems = itemRes.data;
+        itemSel.innerHTML = `<option value="">-- 请选择产品 --</option>` +
+          allItems.map(i => `<option value="${i.item_code}">${i.item_name} (库存: ${round1(i.stock)})</option>`).join('');
+      } else {
+        itemSel.innerHTML = `<option value="">加载商品失败</option>`;
+      }
+    });
+
+    function parseNativeTagCode(event) {
+      try {
+        const records = event?.tag?.ndefMessage || event?.message?.records || event?.records || [];
+        for (const rec of records) {
+          if (rec.payload && Array.isArray(rec.payload)) {
+            const bytes = new Uint8Array(rec.payload);
+            if (rec.tnf === 1 && rec.type && rec.type[0] === 0x54) {
+              const langLen = bytes[0] & 0x3f;
+              return new TextDecoder('utf-8').decode(bytes.slice(1 + langLen)).trim();
+            }
+            return new TextDecoder('utf-8').decode(bytes).trim();
+          }
+          if (typeof rec.text === 'string' && rec.text.trim()) {
+            return rec.text.trim();
+          }
+        }
+        if (typeof event?.data === 'string') return event.data.trim();
+        if (typeof event?.tag?.id === 'string') return event.tag.id.trim();
+      } catch (e) {
+        console.error("解析原生 NFC 数据失败:", e);
+      }
+      return "";
+    }
+
+    async function handleScannedTag(tagCode) {
+      const qtyRaw = document.getElementById('qty-input').value;
+      if (!isValidQty(qtyRaw)) {
+        setNfcStatus("⚠️ 数量格式错误（需大于 0，最多 1 位小数）");
+        return;
+      }
+
+      let item = allItems.find(i => i.item_code === tagCode);
+      if (!item) {
+        const { data } = await _supabase.from('Items').select('id, item_code, item_name, stock').eq('item_code', tagCode);
+        if (data && data.length > 0) {
+          item = data[0];
+          allItems.push(item);
+        }
+      }
+
+      if (!item) {
+        setNfcStatus(`⚠️ 数据库查无此货: "${tagCode}"`);
+        return;
+      }
+
+      addItemObjectToCart(item, round1(qtyRaw), true);
+    }
+
+    async function startNfcScan() {
+      const cap = window.Capacitor;
+      const isNative = Boolean(cap && typeof cap.isNativePlatform === 'function' && cap.isNativePlatform());
+
+      if (isNative) {
+        const nfcPlugin = (cap.Plugins && (cap.Plugins.CapacitorNfc || cap.Plugins.Nfc)) || window.CapacitorNfc;
+        if (!nfcPlugin) {
+          setNfcStatus("❌ App 内未检测到原生 NFC 插件");
+          return;
+        }
+
+        try {
+          if (!nativeListenerAttached && typeof nfcPlugin.addListener === 'function') {
+            nfcPlugin.addListener('nfcEvent', async (event) => {
+              if (isProcessing) return;
+              const tagCode = parseNativeTagCode(event);
+              if (!tagCode) {
+                setNfcStatus("⚠️ 贴纸内容为空或无法解析");
+                return;
+              }
+              isProcessing = true;
+              try {
+                await handleScannedTag(tagCode);
+              } finally {
+                isProcessing = false;
+              }
+            });
+            nativeListenerAttached = true;
+          }
+
+          if (typeof nfcPlugin.startScanning === 'function') {
+            await nfcPlugin.startScanning();
+          }
+
+          setNfcButtonActive('🟢 NFC 监听中');
+          setNfcStatus("请将手机背面贴近芯片，扫到后会自动加入清单。");
+        } catch (err) {
+          setNfcStatus("❌ 开启原生 NFC 失败: " + (err?.message || err));
+        }
+        return;
+      }
+
+      if (!('NDEFReader' in window)) {
+        setNfcStatus("❌ 当前浏览器不支持 Web NFC（请使用安卓 Chrome 或 App）。");
+        return;
+      }
+
+      try {
+        const ndef = new NDEFReader();
+        await ndef.scan();
+        setNfcButtonActive('🟢 NFC 监听中');
+        setNfcStatus("请将手机背面贴近芯片，扫到后会自动加入清单。");
+
+        if (!webNfcListenerAttached) {
+          ndef.addEventListener("reading", async ({ message }) => {
+            if (isProcessing) return;
+            let tagCode = "";
+            for (const record of message.records) {
+              if (record.recordType === "text") {
+                const textDecoder = new TextDecoder(record.encoding || "utf-8");
+                tagCode = textDecoder.decode(record.data);
+              }
+            }
+            if (!tagCode && message.records.length > 0) {
+              tagCode = new TextDecoder().decode(message.records[0].data);
+            }
+            tagCode = tagCode.trim();
+            if (!tagCode) {
+              setNfcStatus("⚠️ 贴纸内容为空或不是 Text 格式");
+              return;
+            }
+            isProcessing = true;
+            try {
+              await handleScannedTag(tagCode);
+            } finally {
+              isProcessing = false;
+            }
+          });
+          webNfcListenerAttached = true;
+        }
+      } catch (err) {
+        setNfcStatus("❌ 开启 NFC 失败: " + err.message);
+      }
+    }
+
+    function addToCart() {
+      const code = document.getElementById('item-select').value;
+      const qtyRaw = document.getElementById('qty-input').value;
+
+      if (!code) { alert("请先选择产品！"); return; }
+      if (!isValidQty(qtyRaw)) { alert("数量必须大于 0，最多允许 1 位小数！"); return; }
+
+      const item = allItems.find(i => i.item_code === code);
+      if (!item) return;
+
+      addItemObjectToCart(item, round1(qtyRaw), false);
+    }
+
+    function addItemObjectToCart(item, qty, fromNfc) {
+      const stock = round1(item.stock);
+      const existing = cart.find(c => c.item_code === item.item_code);
+      const newTotal = existing ? round1(existing.quantity + qty) : qty;
+
+      if (newTotal > stock) {
+        const msg = `⚠️ 库存不足：${item.item_name} 当前库存 ${stock} 件，清单累计 ${newTotal} 件`;
+        if (fromNfc) { setNfcStatus(msg); } else { alert(msg); }
+        return;
+      }
+
+      if (existing) {
+        existing.quantity = newTotal;
+      } else {
+        cart.push({
+          item_code: item.item_code,
+          item_name: item.item_name,
+          quantity: qty
+        });
+      }
+
+      if (fromNfc) {
+        if (navigator.vibrate) navigator.vibrate(100);
+        setNfcStatus(`✅ 已扫码加入：${item.item_name} +${qty}（当前清单共 ${newTotal} 件）`);
+      }
+
+      document.getElementById('qty-input').value = '1';
+      renderCart();
+    }
+
+    function removeFromCart(code) {
+      cart = cart.filter(c => c.item_code !== code);
+      renderCart();
+    }
+
+    function renderCart() {
+      const listEl = document.getElementById('cart-list');
+      const countEl = document.getElementById('cart-count');
+      const submitBtn = document.getElementById('submit-order-btn');
+
+      countEl.innerText = cart.length;
+      submitBtn.disabled = cart.length === 0;
+
+      if (cart.length === 0) {
+        listEl.innerHTML = `<div class="empty-cart">还没有添加商品</div>`;
+        return;
+      }
+
+      listEl.innerHTML = cart.map(c => `
+        <div class="cart-item">
+          <div class="cart-item-info">
+            <strong>${c.item_name}</strong>
+            <div class="cart-item-meta">编码：${c.item_code} · 数量：<strong>${c.quantity} 件</strong></div>
+          </div>
+          <button class="del-btn" onclick="removeFromCart('${c.item_code}')">移除</button>
+        </div>
+      `).join('');
+    }
+
+    async function submitOrder() {
+      const company = document.getElementById('company-select').value;
+      if (!company) { alert("请先选择提货公司！"); return; }
+      if (cart.length === 0) { alert("请先添加至少一件商品！"); return; }
+
+      const summary = cart.map(c => `· ${c.item_name} × ${c.quantity}`).join('\n');
+      if (!confirm(`确认派发以下订单给员工？\n\n公司：${company}\n派送方式：${deliveryMethod}\n\n${summary}`)) return;
+
+      const btn = document.getElementById('submit-order-btn');
+      btn.disabled = true;
+      btn.innerText = "正在发送订单...";
+
+      try {
+        const { data: orderData, error: orderErr } = await _supabase
+          .from('orders')
+          .insert([{
+            company_name: company,
+            delivery_method: deliveryMethod,
+            status: 'assigned'
+          }])
+          .select('id')
+          .single();
+
+        if (orderErr) throw new Error("创建主订单失败：" + orderErr.message);
+
+        const orderId = orderData.id;
+        const itemsPayload = cart.map(c => ({
+          order_id: orderId,
+          item_code: c.item_code,
+          item_name: c.item_name,
+          quantity: c.quantity
+        }));
+
+        const { error: itemsErr } = await _supabase.from('order_items').insert(itemsPayload);
+        if (itemsErr) throw new Error("写入订单明细失败：" + itemsErr.message);
+
+        alert(`✅ 订单 #${orderId} 已成功派发！\n员工现在可以在「订单接收」中看到此订单。`);
+        cart = [];
+        renderCart();
+      } catch (err) {
+        alert("❌ " + err.message);
+      } finally {
+        btn.disabled = cart.length === 0;
+        btn.innerText = "🚀 提交订单发给员工";
+      }
+    }
+  </script>
+</body>
+</html>
