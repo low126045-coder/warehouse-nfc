@@ -3,439 +3,124 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>出入库记录查询</title>
+  <title>历史记录</title>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <style>
     * { box-sizing: border-box; }
-    body {
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-      max-width: 760px;
-      margin: 20px auto;
-      padding: 20px;
-      background-color: #f4f6f8;
-      color: #1a1a1a;
-      overflow-x: hidden;
-    }
-    .top-bar {
-      display: flex;
-      flex-direction: column;
-      gap: 12px;
-      margin-bottom: 14px;
-    }
-    .back-btn {
-      align-self: flex-start;
-      display: inline-flex;
-      align-items: center;
-      padding: 8px 14px;
-      background: #111827;
-      color: #fff;
-      text-decoration: none;
-      border-radius: 8px;
-      font-size: 14px;
-      box-shadow: 0 2px 8px rgba(0,0,0,0.15);
-    }
-    .top-logo {
-      display: block;
-      margin: 4px auto 0;
-      max-height: 92px;
-      max-width: 86%;
-      width: auto;
-      height: auto;
-      object-fit: contain;
-    }
-
-    #login-screen {
-      max-width: 360px;
-      margin: 36px auto 80px;
-      background: #fff;
-      padding: 30px;
-      border-radius: 12px;
-      box-shadow: 0 4px 16px rgba(0,0,0,0.08);
-      text-align: center;
-    }
-    #login-screen h2 { margin-top: 0; margin-bottom: 10px; }
-    #login-screen p { color: #666; font-size: 14px; margin-bottom: 20px; }
-    #pin-input {
-      width: 100%;
-      padding: 12px;
-      font-size: 18px;
-      text-align: center;
-      letter-spacing: 4px;
-      border: 1px solid #ccc;
-      border-radius: 8px;
-      margin-bottom: 15px;
-      outline: none;
-    }
-    #pin-input:focus { border-color: #0070f3; }
-    #login-btn {
-      width: 100%;
-      padding: 12px;
-      background: #111827;
-      color: #fff;
-      border: none;
-      border-radius: 8px;
-      font-size: 16px;
-      font-weight: bold;
-      cursor: pointer;
-    }
-    #login-error {
-      color: #ff4d4f;
-      font-size: 14px;
-      margin-top: 10px;
-      display: none;
-    }
-
-    #logs-panel { display: none; }
-    .header-row {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      gap: 10px;
-      flex-wrap: wrap;
-      margin-bottom: 14px;
-    }
-    h2 {
-      margin: 0;
-      font-size: 22px;
-    }
-    .lock-btn {
-      padding: 8px 14px;
-      background: #4b5563;
-      color: #fff;
-      border: none;
-      border-radius: 8px;
-      font-size: 13px;
-      font-weight: 700;
-      cursor: pointer;
-    }
-    .tabs {
-      display: flex;
-      gap: 10px;
-      margin-bottom: 14px;
-    }
-    .tab-btn {
-      flex: 1;
-      padding: 11px 14px;
-      border: 1px solid #d1d5db;
-      border-radius: 8px;
-      background: #fff;
-      color: #374151;
-      font-size: 15px;
-      font-weight: 700;
-      cursor: pointer;
-    }
-    .tab-btn.active.outbound {
-      background: #0070f3;
-      border-color: #0070f3;
-      color: #fff;
-    }
-    .tab-btn.active.inbound {
-      background: #27c93f;
-      border-color: #27c93f;
-      color: #fff;
-    }
-    .panel {
-      background: #fff;
-      border-radius: 12px;
-      padding: 14px;
-      margin-bottom: 16px;
-      box-shadow: 0 2px 8px rgba(0,0,0,0.05);
-      overflow: hidden;
-    }
-    .filters {
-      display: grid;
-      grid-template-columns: 1fr;
-      gap: 10px;
-      margin-bottom: 10px;
-    }
-    .filters > * {
-      min-width: 0;
-      width: 100%;
-      max-width: 100%;
-    }
-    input[type="text"], input[type="date"] {
-      width: 100%;
-      min-width: 0;
-      max-width: 100%;
-      padding: 10px 12px;
-      border: 1px solid #ccc;
-      border-radius: 8px;
-      font-size: 14px;
-      background: #f9fafb;
-      -webkit-appearance: none;
-    }
-    .actions {
-      display: flex;
-      gap: 10px;
-      flex-wrap: wrap;
-    }
-    .btn {
-      padding: 10px 14px;
-      border: none;
-      border-radius: 8px;
-      font-size: 14px;
-      font-weight: 700;
-      cursor: pointer;
-      color: #fff;
-    }
-    .btn-primary { background: #111827; }
-    .btn-export { background: #0f766e; }
-    .btn-clear { background: #6b7280; }
-    .summary {
-      font-size: 13px;
-      color: #4b5563;
-      margin-bottom: 12px;
-    }
-    .card {
-      background: #fff;
-      border-radius: 10px;
-      padding: 14px 16px;
-      margin-bottom: 12px;
-      box-shadow: 0 2px 8px rgba(0,0,0,0.05);
-      border-left: 5px solid #0070f3;
-    }
-    .card.inbound { border-left-color: #27c93f; }
-    .card-top {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      gap: 8px;
-      flex-wrap: wrap;
-      margin-bottom: 6px;
-    }
-    .qty {
-      font-size: 16px;
-      font-weight: 800;
-    }
-    .qty.outbound { color: #0070f3; }
-    .qty.inbound { color: #15803d; }
-    .detail { font-size: 14px; color: #374151; line-height: 1.5; }
-    .meta { font-size: 12px; color: #6b7280; margin-top: 6px; }
-    .empty {
-      background: #fff;
-      border-radius: 10px;
-      padding: 32px 16px;
-      text-align: center;
-      color: #6b7280;
-    }
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; max-width: 780px; margin: 20px auto; padding: 20px; background-color: #f4f6f8; color: #111827; }
+    .top-bar { display: flex; flex-direction: column; gap: 12px; margin-bottom: 14px; }
+    .back-btn { align-self: flex-start; display: inline-flex; align-items: center; padding: 8px 14px; background: #111827; color: #fff; text-decoration: none; border-radius: 8px; font-size: 14px; }
+    .top-logo { display: block; margin: 4px auto 0; max-height: 76px; max-width: 80%; object-fit: contain; }
+    .header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; flex-wrap: wrap; gap: 10px; }
+    h2 { margin: 0; font-size: 22px; }
+    .btns { display: flex; gap: 8px; }
+    .btn { padding: 8px 14px; border: none; border-radius: 8px; font-weight: 700; cursor: pointer; color: #fff; }
+    .btn-refresh { background: #0070f3; }
+    .btn-export { background: #16a34a; }
+    .tabs { display: flex; gap: 8px; margin-bottom: 16px; }
+    .tab-btn { flex: 1; padding: 10px; border: none; border-radius: 8px; background: #e5e7eb; color: #374151; font-weight: 700; cursor: pointer; }
+    .tab-btn.active { background: #111827; color: #fff; }
+    .card { background: #fff; border-radius: 10px; padding: 14px 16px; margin-bottom: 12px; box-shadow: 0 2px 8px rgba(0,0,0,0.05); border-left: 5px solid #0070f3; }
+    .card.inbound { border-left-color: #16a34a; }
+    .meta { font-size: 12px; color: #6b7280; margin-top: 4px; }
+    .photo-thumb { width: 160px; max-height: 110px; object-fit: cover; border-radius: 6px; margin-top: 8px; border: 1px solid #e5e7eb; display: block; }
+    .empty { text-align: center; padding: 36px 20px; background: #fff; border-radius: 10px; color: #6b7280; }
   </style>
 </head>
 <body>
+  <script>
+    if (sessionStorage.getItem('user_role') !== 'office') {
+      location.replace('./index.html');
+    }
+  </script>
+
   <div class="top-bar">
-    <a href="./index.html" class="back-btn">← 返回主页</a>
+    <a href="./index.html" class="back-btn">← 返回管理台</a>
     <img src="./logo.png" alt="Logo" class="top-logo">
   </div>
 
-  <div id="login-screen">
-    <h2>🔒 出入库记录验证</h2>
-    <p>请输入管理员密码以查看记录</p>
-    <input type="password" id="pin-input" placeholder="输入密码" onkeypress="if(event.key==='Enter') checkPin()">
-    <button id="login-btn" onclick="checkPin()">解锁进入</button>
-    <div id="login-error">❌ 密码错误，请重试</div>
+  <div class="header">
+    <h2>📋 进出库历史记录</h2>
+    <div class="btns">
+      <button class="btn btn-refresh" onclick="loadLogs()">🔄 刷新</button>
+      <button class="btn btn-export" onclick="exportCsv()">⬇ 导出 CSV</button>
+    </div>
   </div>
 
-  <div id="logs-panel">
-    <div class="header-row">
-      <h2 id="page-title">📋 出货记录查询</h2>
-      <button class="lock-btn" onclick="lockLogs()">🔒 锁定退出</button>
-    </div>
-
-    <div class="tabs">
-      <button id="tab-outbound" class="tab-btn outbound active" onclick="switchTab('outbound')">📤 出货记录</button>
-      <button id="tab-inbound" class="tab-btn inbound" onclick="switchTab('inbound')">📥 进货记录</button>
-    </div>
-
-    <div class="panel">
-      <div class="filters">
-        <input id="search-input" type="text" placeholder="搜索产品名 / 编码 / 公司或供应商" oninput="renderLogs()">
-        <input id="start-date" type="date" onchange="renderLogs()" title="开始日期">
-        <input id="end-date" type="date" onchange="renderLogs()" title="结束日期">
-      </div>
-      <div class="actions">
-        <button class="btn btn-primary" onclick="loadLogs()">🔄 刷新记录</button>
-        <button class="btn btn-export" onclick="exportCSV()">⬇️ 导出 CSV</button>
-        <button class="btn btn-clear" onclick="clearFilters()">清空筛选</button>
-      </div>
-    </div>
-
-    <div id="summary-bar" class="summary">正在加载...</div>
-    <div id="logs-list">加载中...</div>
+  <div class="tabs">
+    <button class="tab-btn active" onclick="switchTab('outbound', this)">出库记录</button>
+    <button class="tab-btn" onclick="switchTab('inbound', this)">进货记录</button>
   </div>
+
+  <div id="out-list">加载中...</div>
+  <div id="in-list" style="display:none;">加载中...</div>
 
   <script>
-    const LOGS_PASSWORD = "143122";
     const SUPABASE_URL = "https://zssqrmexciyodxczswcv.supabase.co";
     const SUPABASE_ANON_KEY = "sb_publishable_q8CFfpUt_SzMqILbtd-AVg_8HWPNIoW";
     const _supabase = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
     let currentTab = 'outbound';
-    let allLogs = [];
-    let filteredLogs = [];
+    let outRows = [];
+    let inRows = [];
 
-    if (sessionStorage.getItem('logs_unlocked') === 'true') {
-      showLogsPanel();
-    }
-
-    function checkPin() {
-      const input = document.getElementById('pin-input').value.trim();
-      const errEl = document.getElementById('login-error');
-
-      if (input === LOGS_PASSWORD) {
-        sessionStorage.setItem('logs_unlocked', 'true');
-        errEl.style.display = 'none';
-        showLogsPanel();
-      } else {
-        errEl.style.display = 'block';
-        document.getElementById('pin-input').value = '';
-      }
-    }
-
-    function showLogsPanel() {
-      document.getElementById('login-screen').style.display = 'none';
-      document.getElementById('logs-panel').style.display = 'block';
-      loadLogs();
-    }
-
-    function lockLogs() {
-      sessionStorage.removeItem('logs_unlocked');
-      document.getElementById('pin-input').value = '';
-      document.getElementById('logs-panel').style.display = 'none';
-      document.getElementById('login-screen').style.display = 'block';
-    }
-
-    function switchTab(tab) {
+    function switchTab(tab, btnEl) {
       currentTab = tab;
-      document.getElementById('tab-outbound').classList.toggle('active', tab === 'outbound');
-      document.getElementById('tab-inbound').classList.toggle('active', tab === 'inbound');
-      document.getElementById('page-title').innerText = tab === 'outbound' ? '📋 出货记录查询' : '📋 进货记录查询';
-      loadLogs();
-    }
-
-    function clearFilters() {
-      document.getElementById('search-input').value = '';
-      document.getElementById('start-date').value = '';
-      document.getElementById('end-date').value = '';
-      renderLogs();
-    }
-
-    function getPartnerName(row) {
-      return currentTab === 'outbound'
-        ? (row.company_name || row.company_or_supplier || '-')
-        : (row.supplier_name || row.company_or_supplier || '-');
+      document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+      btnEl.classList.add('active');
+      document.getElementById('out-list').style.display = tab === 'outbound' ? 'block' : 'none';
+      document.getElementById('in-list').style.display = tab === 'inbound' ? 'block' : 'none';
     }
 
     async function loadLogs() {
-      const tableName = currentTab === 'outbound' ? 'outbound_logs' : 'inbound_logs';
-      const listEl = document.getElementById('logs-list');
-      const summaryEl = document.getElementById('summary-bar');
-      summaryEl.innerText = '正在从数据库读取...';
-
-      const { data, error } = await _supabase
-        .from(tableName)
-        .select('*')
-        .order('created_at', { ascending: false })
-        .limit(500);
-
-      if (error) {
-        summaryEl.innerText = '读取失败';
-        listEl.innerHTML = `<div class="empty">❌ 读取 ${tableName} 失败：${error.message}<br>请确认 Supabase RLS 已允许匿名 SELECT。</div>`;
-        return;
-      }
-
-      allLogs = data || [];
-      renderLogs();
-    }
-
-    function renderLogs() {
-      const kw = document.getElementById('search-input').value.trim().toLowerCase();
-      const startDate = document.getElementById('start-date').value;
-      const endDate = document.getElementById('end-date').value;
-
-      filteredLogs = allLogs.filter(row => {
-        const partner = getPartnerName(row).toLowerCase();
-        const itemName = String(row.item_name || '').toLowerCase();
-        const itemCode = String(row.item_code || '').toLowerCase();
-
-        const matchKw = !kw || partner.includes(kw) || itemName.includes(kw) || itemCode.includes(kw);
-
-        let matchDate = true;
-        if (row.created_at && (startDate || endDate)) {
-          const rowDate = new Date(row.created_at);
-          if (startDate) {
-            const s = new Date(startDate + 'T00:00:00');
-            if (rowDate < s) matchDate = false;
-          }
-          if (endDate) {
-            const e = new Date(endDate + 'T23:59:59');
-            if (rowDate > e) matchDate = false;
-          }
-        }
-        return matchKw && matchDate;
-      });
-
-      const totalQty = filteredLogs.reduce((sum, r) => sum + (parseInt(r.quantity, 10) || 0), 0);
-      const label = currentTab === 'outbound' ? '出库' : '进货';
-      document.getElementById('summary-bar').innerText =
-        `共 ${filteredLogs.length} 条${label}记录（最多显示最新 500 条） · 合计数量：${totalQty} 件`;
-
-      const listEl = document.getElementById('logs-list');
-      if (!filteredLogs.length) {
-        listEl.innerHTML = `<div class="empty">暂无符合条件的${label}记录</div>`;
-        return;
-      }
-
-      listEl.innerHTML = filteredLogs.map(row => {
-        const partnerLabel = currentTab === 'outbound' ? '提货公司' : '供应商';
-        const partnerVal = getPartnerName(row);
-        const qtyPrefix = currentTab === 'outbound' ? '-' : '+';
-        const timeText = row.created_at ? new Date(row.created_at).toLocaleString('zh-CN') : '无时间记录';
-
-        return `
-          <div class="card ${currentTab}">
-            <div class="card-top">
-              <strong>${row.item_name || '-'} (${row.item_code || '-'})</strong>
-              <span class="qty ${currentTab}">${qtyPrefix}${row.quantity || 0} 件</span>
-            </div>
-            <div class="detail">${partnerLabel}：${partnerVal}</div>
-            <div class="meta">单号 #${row.id ?? '-'} · ${timeText}</div>
-          </div>
-        `;
-      }).join('');
-    }
-
-    function exportCSV() {
-      if (!filteredLogs.length) {
-        alert('当前没有可导出的记录！');
-        return;
-      }
-
-      const partnerCol = currentTab === 'outbound' ? '提货公司' : '供应商';
-      const headers = ['单号', '类型', '产品名称', '产品编码', partnerCol, '数量', '时间'];
-      const typeLabel = currentTab === 'outbound' ? '出库' : '进货';
-
-      const rows = filteredLogs.map(r => [
-        r.id ?? '',
-        typeLabel,
-        r.item_name ?? '',
-        r.item_code ?? '',
-        getPartnerName(r),
-        r.quantity ?? 0,
-        r.created_at ? new Date(r.created_at).toLocaleString('zh-CN') : ''
+      const [outRes, inRes] = await Promise.all([
+        _supabase.from('outbound_logs').select('*').order('created_at', { ascending: false }).limit(100),
+        _supabase.from('inbound_logs').select('*').order('created_at', { ascending: false }).limit(100)
       ]);
 
-      const csvContent = '\uFEFF' + [headers, ...rows]
-        .map(line => line.map(v => `"${String(v).replace(/"/g, '""')}"`).join(','))
-        .join('\n');
+      outRows = outRes.data || [];
+      inRows = inRes.data || [];
 
-      const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+      const outEl = document.getElementById('out-list');
+      outEl.innerHTML = outRows.length
+        ? outRows.map(r => `
+            <div class="card">
+              <div><strong>${r.item_name}</strong> (${r.item_code}) · <strong>-${r.quantity} 件</strong></div>
+              <div class="meta">公司：${r.company_name || '-'} · ${r.created_at ? new Date(r.created_at).toLocaleString('zh-CN') : ''}</div>
+              ${r.photo_url ? `<a href="${r.photo_url}" target="_blank" rel="noopener noreferrer"><img src="${r.photo_url}" class="photo-thumb" alt="出库留底照"></a>` : ''}
+            </div>
+          `).join('')
+        : `<div class="empty">暂无出库记录</div>`;
+
+      const inEl = document.getElementById('in-list');
+      inEl.innerHTML = inRows.length
+        ? inRows.map(r => `
+            <div class="card inbound">
+              <div><strong>${r.item_name}</strong> (${r.item_code}) · <strong>+${r.quantity} 件</strong></div>
+              <div class="meta">供应商：${r.supplier_name || '-'} · ${r.created_at ? new Date(r.created_at).toLocaleString('zh-CN') : ''}</div>
+            </div>
+          `).join('')
+        : `<div class="empty">暂无进货记录</div>`;
+    }
+
+    function exportCsv() {
+      const rows = currentTab === 'outbound' ? outRows : inRows;
+      if (!rows.length) { alert('当前没有可导出的记录'); return; }
+      const headers = Object.keys(rows[0]);
+      const csv = [
+        headers.join(','),
+        ...rows.map(row => headers.map(h => `"${String(row[h] ?? '').replace(/"/g, '""')}"`).join(','))
+      ].join('\n');
+      const blob = new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8;' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
-      const dateTag = new Date().toISOString().slice(0, 10);
       a.href = url;
-      a.download = `${currentTab}_logs_${dateTag}.csv`;
+      a.download = `${currentTab}_logs.csv`;
       a.click();
       URL.revokeObjectURL(url);
     }
+
+    window.addEventListener('DOMContentLoaded', loadLogs);
   </script>
 </body>
 </html>
