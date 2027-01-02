@@ -3,89 +3,234 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>仓库 NFC 管理系统</title>
+  <title>仓库管理系统</title>
   <style>
     * { box-sizing: border-box; }
     body {
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
       max-width: 480px;
-      margin: 0 auto;
-      padding: 28px 20px 36px;
-      background-color: #f5f7fa;
-      color: #1a1a1a;
+      margin: 24px auto;
+      padding: 20px;
+      background-color: #f4f6f8;
+      color: #111827;
     }
-    .logo-header {
-      display: flex;
-      justify-content: center;
-      align-items: center;
-      padding: 12px 12px 18px;
+    .card {
+      background: #fff;
+      border-radius: 14px;
+      padding: 24px 20px;
+      box-shadow: 0 6px 20px rgba(0,0,0,0.06);
+      text-align: center;
     }
-    .logo-header img {
-      max-height: 112px;
-      max-width: 92%;
-      width: auto;
-      height: auto;
+    .logo {
+      display: block;
+      margin: 0 auto 14px;
+      max-height: 86px;
+      max-width: 82%;
       object-fit: contain;
     }
-    h1 { text-align: center; font-size: 24px; margin-bottom: 8px; }
-    p.sub { text-align: center; color: #666; font-size: 14px; margin-bottom: 28px; }
-    .card {
+    h2 { margin: 6px 0 8px; font-size: 22px; }
+    .sub { color: #6b7280; font-size: 14px; margin-bottom: 20px; }
+    #pin-input {
+      width: 100%;
+      padding: 14px;
+      font-size: 18px;
+      text-align: center;
+      letter-spacing: 2px;
+      border: 1px solid #d1d5db;
+      border-radius: 10px;
+      outline: none;
+      margin-bottom: 14px;
+    }
+    #pin-input:focus { border-color: #0070f3; }
+    .login-btn {
+      width: 100%;
+      padding: 14px;
+      font-size: 17px;
+      font-weight: 700;
+      color: #fff;
+      background: #111827;
+      border: none;
+      border-radius: 10px;
+      cursor: pointer;
+    }
+    .login-btn:active { background: #000; }
+    #login-error {
+      color: #dc2626;
+      font-size: 14px;
+      margin-top: 12px;
+      display: none;
+    }
+
+    /* 工作台 */
+    .panel { display: none; }
+    .role-badge {
+      display: inline-block;
+      padding: 4px 12px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 700;
+      margin-bottom: 14px;
+    }
+    .role-staff { background: #dbeafe; color: #1d4ed8; }
+    .role-office { background: #dcfce7; color: #15803d; }
+
+    .menu-grid {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      margin-top: 8px;
+    }
+    .menu-btn {
       display: flex;
       align-items: center;
-      gap: 16px;
-      background: #fff;
-      padding: 20px;
-      margin-bottom: 16px;
+      justify-content: space-between;
+      padding: 16px 18px;
       border-radius: 12px;
       text-decoration: none;
-      color: #1a1a1a;
-      box-shadow: 0 2px 8px rgba(0,0,0,0.06);
-      border: 1px solid #e5e7eb;
+      color: #fff;
+      font-size: 16px;
+      font-weight: 700;
+      box-shadow: 0 3px 10px rgba(0,0,0,0.08);
     }
-    .card:active { background: #f0f4f8; }
-    .icon { font-size: 32px; }
-    .title { font-size: 18px; font-weight: bold; }
-    .desc { font-size: 13px; color: #666; margin-top: 4px; }
+    .menu-btn span.desc {
+      display: block;
+      font-size: 12px;
+      font-weight: 400;
+      opacity: 0.9;
+      margin-top: 2px;
+      text-align: left;
+    }
+    .btn-blue { background: #0070f3; }
+    .btn-dark { background: #1f2937; }
+    .btn-green { background: #16a34a; }
+    .btn-orange { background: #ea580c; }
+    .btn-purple { background: #7c3aed; }
+
+    .logout-btn {
+      margin-top: 20px;
+      width: 100%;
+      padding: 12px;
+      background: #e5e7eb;
+      color: #374151;
+      border: none;
+      border-radius: 10px;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+    }
   </style>
 </head>
 <body>
-  <header class="logo-header">
-    <img src="./logo.png" alt="Logo">
-  </header>
 
-  <h1>📦 仓库 NFC 管理</h1>
-  <p class="sub">请选择要操作的业务模块</p>
+  <!-- 登录门禁 -->
+  <div id="login-screen" class="card">
+    <img src="./logo.png" alt="Logo" class="logo">
+    <h2>🔒 仓库系统登录</h2>
+    <p class="sub">请输入专属密码进入对应工作台</p>
+    <input type="password" id="pin-input" placeholder="输入密码" onkeypress="if(event.key==='Enter') doLogin()">
+    <button class="login-btn" onclick="doLogin()">进入系统</button>
+    <div id="login-error">❌ 密码错误，请重试</div>
+  </div>
 
-  <a class="card" href="./inbound.html">
-    <div class="icon">📥</div>
-    <div>
-      <div class="title">进货申请</div>
-      <div class="desc">扫码/刷 NFC 提交入库</div>
+  <!-- 员工工作台 -->
+  <div id="staff-panel" class="card panel">
+    <img src="./logo.png" alt="Logo" class="logo">
+    <div class="role-badge role-staff">👷 员工端</div>
+    <div class="menu-grid">
+      <a href="./staff_orders.html" class="menu-btn btn-blue">
+        <div>
+          📥 订单接收
+          <span class="desc">查看 Office 派单 · 接单备货拍照</span>
+        </div>
+        <span>→</span>
+      </a>
+      <a href="./staff_delivery.html" class="menu-btn btn-orange">
+        <div>
+          🚚 发货照片
+          <span class="desc">自己送货后上传留底 · 查看留言</span>
+        </div>
+        <span>→</span>
+      </a>
     </div>
-  </a>
+    <button class="logout-btn" onclick="logout()">🔒 锁定退出</button>
+  </div>
 
-  <a class="card" href="./outbound.html">
-    <div class="icon">📤</div>
-    <div>
-      <div class="title">出货申请</div>
-      <div class="desc">选择提货公司并刷 NFC 出库</div>
+  <!-- 管理员工作台 -->
+  <div id="office-panel" class="card panel">
+    <img src="./logo.png" alt="Logo" class="logo">
+    <div class="role-badge role-office">🖥️ Office 管理端</div>
+    <div class="menu-grid">
+      <a href="./outbound.html" class="menu-btn btn-blue">
+        <div>
+          🛒 派发订单（出货）
+          <span class="desc">选公司与派送方式 · 多商品一次提交</span>
+        </div>
+        <span>→</span>
+      </a>
+      <a href="./inbound.html" class="menu-btn btn-green">
+        <div>
+          📥 NFC 进货申请
+          <span class="desc">扫描货品 NFC 标签入库</span>
+        </div>
+        <span>→</span>
+      </a>
+      <a href="./verify.html" class="menu-btn btn-purple">
+        <div>
+          ✅ 审核后台
+          <span class="desc">放行出货 · 审核送货照 · 留言</span>
+        </div>
+        <span>→</span>
+      </a>
+      <a href="./logs.html" class="menu-btn btn-dark">
+        <div>
+          📋 历史记录
+          <span class="desc">查询与导出进出货日志</span>
+        </div>
+        <span>→</span>
+      </a>
     </div>
-  </a>
+    <button class="logout-btn" onclick="logout()">🔒 锁定退出</button>
+  </div>
 
-  <a class="card" href="./verify.html">
-    <div class="icon">✅</div>
-    <div>
-      <div class="title">验证 / 审核</div>
-      <div class="desc">核对库存与待审核单据</div>
-    </div>
-  </a>
+  <script>
+    const STAFF_PASS = "FLEXFILM";
+    const OFFICE_PASS = "143122";
 
-  <a class="card" href="./logs.html">
-    <div class="icon">📋</div>
-    <div>
-      <div class="title">出货记录</div>
-      <div class="desc">查询已审核通过的出库明细</div>
-    </div>
-  </a>
+    function renderByRole() {
+      const role = sessionStorage.getItem('user_role');
+      document.getElementById('login-screen').style.display = role ? 'none' : 'block';
+      document.getElementById('staff-panel').style.display = role === 'staff' ? 'block' : 'none';
+      document.getElementById('office-panel').style.display = role === 'office' ? 'block' : 'none';
+    }
+
+    function doLogin() {
+      const val = document.getElementById('pin-input').value.trim();
+      const errEl = document.getElementById('login-error');
+
+      if (val === STAFF_PASS) {
+        sessionStorage.setItem('user_role', 'staff');
+        sessionStorage.removeItem('office_unlocked');
+        errEl.style.display = 'none';
+        renderByRole();
+      } else if (val === OFFICE_PASS) {
+        sessionStorage.setItem('user_role', 'office');
+        sessionStorage.setItem('office_unlocked', 'true');
+        errEl.style.display = 'none';
+        renderByRole();
+      } else {
+        errEl.style.display = 'block';
+        document.getElementById('pin-input').value = '';
+      }
+    }
+
+    function logout() {
+      sessionStorage.removeItem('user_role');
+      sessionStorage.removeItem('office_unlocked');
+      document.getElementById('pin-input').value = '';
+      renderByRole();
+    }
+
+    renderByRole();
+  </script>
 </body>
 </html>
